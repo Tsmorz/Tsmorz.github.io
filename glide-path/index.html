@@ -27,7 +27,7 @@ layout: null
       <h1 class="brand"><img src="dyna-soar.png" alt="" width="54" height="44">{{ site.data.glide.name }}</h1>
       <span id="calcState" class="calc-state" role="status">Loading terrain</span>
       <span id="planChanged" class="plan-changed">Unsaved plan</span>
-      <button id="sharePlan" class="btn sm" type="button">Copy plan link</button>
+      <button id="sharePlan" class="btn sm" type="button" title="Copy plan link"><svg class="share-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg><span class="lbl">Copy plan link</span></button>
       <span id="net" class="chip off" role="status" hidden>Offline</span>
       <div class="seg" role="group" aria-label="Units">
         <button type="button" data-units="metric" aria-pressed="true">Metric</button>
@@ -50,7 +50,7 @@ layout: null
     <span id="resultNotice" role="status"></span><span id="terrainDetail" class="terrain-detail"></span>
   </div>
   <section id="destination" class="destination" aria-labelledby="destTitle" hidden>
-    <div class="destination-head"><h2 id="destTitle">Destination</h2><strong id="destState" role="status"></strong><span id="destCoords"></span><button id="clearDestination" type="button" class="btn sm">Clear</button></div>
+    <div class="destination-head"><h2 id="destTitle">Destination</h2><strong id="destState" role="status"></strong><span id="destCoords"></span><button id="destMore" type="button" class="btn sm phone-only" aria-expanded="false" aria-controls="destStats">More</button><button id="clearDestination" type="button" class="btn sm">Clear</button></div>
     <dl id="destStats" class="destination-stats"></dl><p id="destReason"></p>
   </section>
   <section id="prof" aria-labelledby="prof-h">
@@ -59,8 +59,8 @@ layout: null
       <h2 id="prof-h"><button id="profileToggle" type="button" aria-expanded="true" aria-controls="profileContent">Cross-section <span aria-hidden="true">⌄</span></button></h2>
       <span id="profWhat" class="prof-what"></span>
       <button id="profBack" class="link" type="button" hidden>Clear destination</button>
-      <button id="btnFly" class="btn sm fly" type="button" title="Fly this glide in 3D"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 5v14l11-7z" fill="currentColor"/></svg>Fly it</button>
-      <label class="bearing-input" for="bearingValue">{{ site.data.glide.orientation.heading }} <input id="bearingValue" type="number" min="0" max="359.9" step="0.1" value="180">°</label>
+      <button id="btnFly" class="btn sm fly" type="button" title="Fly this glide in 3D"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 5v14l11-7z" fill="currentColor"/></svg><span class="lbl">Fly it</span></button>
+      <label class="bearing-input" for="bearingValue"><span class="lbl">{{ site.data.glide.orientation.heading }}</span> <input id="bearingValue" type="number" min="0" max="359.9" step="0.1" value="180">°</label>
       <div class="prof-keys" aria-hidden="true" title="{{ site.data.glide.trajectory.legend }}">
         <span><i id="profKeyLine"></i>Glider</span><span><i id="profKeyMargin" class="m"></i>Glider − margin</span><span><i class="t"></i>Ground</span>
       </div>
@@ -77,6 +77,7 @@ layout: null
 
   <aside id="panel" aria-labelledby="settingsHeading">
     <div class="drawer-head"><h2 id="settingsHeading">Flight settings</h2><button type="button" id="expandDrawer" class="btn sm">Expand</button><button type="button" id="closeDrawer" class="btn sm">Close</button></div>
+    <div class="units-row phone-only"><span>Units</span><div class="seg" role="group" aria-label="Units"><button type="button" data-units="metric" aria-pressed="true">Metric</button><button type="button" data-units="imperial" aria-pressed="false">Imperial</button></div></div>
     <details class="group" data-sec="launch" open>
       <summary><h2>Launch</h2><span class="sum" id="sumLaunch"></span></summary>
       <div class="btns">

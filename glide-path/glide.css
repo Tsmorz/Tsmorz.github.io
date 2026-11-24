@@ -499,3 +499,54 @@ dl.stats { font-size: 11px; gap: 6px 10px; }dl.stats dd { font-size: 10px; }
 .aircraft-photo-detail { padding: 8px; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
 
 .aircraft-origin { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+
+/* Phones held upright (≤ 560 px wide): one header row, a clean map and slimmer bars, so the map keeps most of the screen. */
+.share-icon, .phone-only { display: none; }
+#sharePlan.done { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 560px) {
+  .phone-only { display: flex; }
+  #head, #app.panel-off #head { padding: 5px 10px 3px; }
+  .title { flex-wrap: wrap; gap: 4px 6px; }
+  .title .seg { display: none; } /* units live in the settings drawer */
+  .calc-state { order: 0; margin-left: 0; }
+  #sharePlan { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; }
+  #sharePlan .share-icon { display: block; }
+  #sharePlan .lbl, #mapNorth .lbl, .bearing-input .lbl, #app:not(.profile-off) #btnFly .lbl {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .units-row { align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .units-row .seg button { min-height: 40px; }
+
+  /* the map: pinch to zoom, the heading box as a 2 × 2 block (turn left, turn right / compass, 3D), one scale bar */
+  .leaflet-control-zoom, .terrain-detail { display: none; }
+  .map-orientation { display: grid; grid-template-columns: 40px 40px; }
+  .map-turn, .map-facing { display: contents; }
+  .map-turn label { display: none; } /* the compass arrow shows the heading */
+  .map-orientation button { width: 40px; padding: 0; }
+  #mapRight { border-left: 1px solid var(--line); }
+  #mapNorth, #mapTilt { border-top: 1px solid var(--line); }
+  #mapNorth span { margin-right: 0; font-size: 16px; }
+  #app[data-units=metric] .leaflet-control-scale-line:nth-child(2), #app[data-units=imperial] .leaflet-control-scale-line:first-child { display: none; }
+  #app[data-units=imperial] .leaflet-control-scale-line:nth-child(2) { border-top: none; border-bottom: 2px solid #777; margin-top: 0; }
+  .leaflet-control-attribution { font-size: 9px; }
+
+  .destination { padding: 5px 10px; }
+  /* cross-section: title, view and Fly it share a row; the view, key and heading only show while it is open */
+  .prof-head { padding: 3px 10px; gap: 2px 12px; }
+  .profile-views { width: auto; order: 1; gap: 12px; }
+  #btnFly { order: 2; margin-left: auto; }
+  .prof-what { order: 5; }
+  .prof-keys { order: 6; width: auto; flex: 1; }
+  .bearing-input { order: 7; }
+  #app.profile-off .profile-views, #app.profile-off .bearing-input { display: none; }
+  #prof { grid-template-rows: auto 120px; }
+  .settings-toggle { min-height: 46px; padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  #panel, #app.panel-off #panel { bottom: calc(46px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 560px) {
+  #destMore { margin-left: auto; }#destMore ~ #clearDestination { margin-left: 0; }
+  .destination:not(.more) .destination-stats > div:nth-child(n+5), .destination:not(.more) #destReason { display: none; }
+  .destination.more { max-height: 40dvh; }
+  #prof.has-route .prof-what { display: none; } /* the destination readout above already says it */
+}
+@media (max-width: 560px) { button.phone-only { display: inline-flex; align-items: center; justify-content: center; } }

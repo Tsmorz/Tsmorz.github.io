@@ -62,6 +62,12 @@ colours are read once per theme change (`COL`).
 
 Layout: controls on the left; the map with the cross-section strip under it on the right (on a phone, or any screen under
 520 px tall: header, map, destination readout, collapsible cross-section and a bottom settings drawer). The header shows an "Offline" badge only when offline.
+**Upright phones (≤ 560 px wide, the last `@media (max-width: 560px)` blocks and `narrow` in glide-app.js)** keep the map as big as possible:
+one header row (Copy plan link becomes an icon; units move to a second `[data-units]` switch in the drawer, so any units code must
+use `querySelectorAll`), no zoom buttons or terrain-spacing line, one scale bar (`#app[data-units]`), the heading box as a 2 × 2
+block (its turn buttons stay: `tests/glide/soaring.js --phone` checks them), the Key bottom right (`keyCorner`), four destination
+numbers behind **More** (`destMore`), and the cross-section's views, key and heading only while it is open. Labels hidden there
+(`.lbl`) are clipped, not `display: none`, so they still name their buttons. Check with `tests/glide/layout.js` at `--size 360x690` (a Galaxy S24 in Chrome) and `320x568`.
 The panel's sections are `<details>` that remember being open (`open`); a folded one shows its settings in its title row
 (`summaries()`). On a wide screen the top button on the map hides the whole left column (`setPanel`, kept as `panel`).
 **Quick start** (`#guide`, the book in the header): three steps (where you launch, the glider and its launch height as

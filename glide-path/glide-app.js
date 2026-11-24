@@ -93,6 +93,7 @@ function setSliders() {
   }
   $('windBearing').value = +P.wd.toFixed(1); $('bearingValue').value = +(route?.bearing ?? P.pb).toFixed(1);
   document.querySelectorAll('[data-units]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.units === units)));
+  $('app').dataset.units = units; // a phone shows only this unit's scale bar
 }
 function showValue(k) { $('v_' + k).textContent = SPEC[k][units][3]; }
 function save() { LS.set('params', P); }
@@ -376,7 +377,11 @@ const Legend = L.Control.extend({ options: { position: 'bottomleft' }, onAdd() {
   L.DomEvent.disableClickPropagation(box);
   return box;
 } });
-new Legend().addTo(map);
+const legend = new Legend().addTo(map);
+// on a phone the left edge holds locate, compass and 3D, so the Key goes bottom right, over the attribution
+const narrow = matchMedia('(max-width: 560px)');
+const keyCorner = () => legend.setPosition(narrow.matches ? 'bottomright' : 'bottomleft');
+keyCorner(); narrow.addEventListener('change', keyCorner);
 // the Key says how far apart the contour lines are at this zoom
 function contourKey() {
   const li = document.getElementById('keyContour'); if (!li) return;
@@ -547,7 +552,7 @@ function orientMap(bearing, center = null, zoom = null) {
 let btn3d;
 const Orientation = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
   const box = L.DomUtil.create('div', 'map-orientation');
-  box.innerHTML = `<div class="map-turn"><button type="button" id="mapLeft" aria-label="${CONTENT.orientation.left}">↶</button><label>${CONTENT.orientation.heading} <input id="mapHeading" type="number" min="0" max="359.9" step="1" value="0" aria-label="${CONTENT.orientation.hint}">°</label><button type="button" id="mapRight" aria-label="${CONTENT.orientation.right}">↷</button></div><div class="map-facing"><button type="button" id="mapNorth"><span aria-hidden="true">↑</span> ${CONTENT.orientation.north}</button><button type="button" class="view3d" id="mapTilt" aria-pressed="false">3D</button></div>`;
+  box.innerHTML = `<div class="map-turn"><button type="button" id="mapLeft" aria-label="${CONTENT.orientation.left}">↶</button><label>${CONTENT.orientation.heading} <input id="mapHeading" type="number" min="0" max="359.9" step="1" value="0" aria-label="${CONTENT.orientation.hint}">°</label><button type="button" id="mapRight" aria-label="${CONTENT.orientation.right}">↷</button></div><div class="map-facing"><button type="button" id="mapNorth"><span aria-hidden="true">↑</span> <span class="lbl">${CONTENT.orientation.north}</span></button><button type="button" class="view3d" id="mapTilt" aria-pressed="false">3D</button></div>`;
   L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
   box.addEventListener('keydown', e => e.stopPropagation());
   return box;
@@ -866,7 +871,7 @@ function drawOverlay() {
   for (let i = 0; i < n; i++) if (steep[i] && steep[(i + 1) % n]) hits.push([pts[i], pts[i + 1]]);
   outline.setLatLngs(pts); hitLines.setLatLngs(hits);
   mark3d('reach');
-  if (fitNext) { // fit the sight ring (or the reach, if smaller), clear of the key in the bottom-left corner
+  if (fitNext) { // fit the sight ring (or the reach, if smaller), clear of the key in a bottom corner
     fitNext = false;
     const key = document.querySelector('.legend-box'), kh = key ? key.offsetHeight + 16 : 0;
     const b = maxD < vis ? outline.getBounds() : launch.toBounds(2 * vis);
@@ -941,6 +946,12 @@ function clearRoute(redraw) {
   if (redraw) { updatePlanState(); drawProfile(); map.invalidateSize(); }
 }
 $('profBack').onclick = $('clearDestination').onclick = () => clearRoute(true);
+// a phone shows the destination's four main numbers; More opens the rest, so the readout doesn't eat the map
+$('destMore').onclick = () => {
+  const more = $('destination').classList.toggle('more');
+  $('destMore').textContent = more ? 'Less' : 'More'; $('destMore').setAttribute('aria-expanded', String(more));
+  map.invalidateSize();
+};
 
 // ---------- Cross-section ----------
 let PROF = null; // what's drawn, for the touch / hover read-out
@@ -1512,10 +1523,12 @@ $('deleteAircraft').onclick = () => {
   LS.set('aircraft', customAircraft().filter(a => a.id !== selectedAircraft?.id));
   renderAircraft(); updatePlanState(); $('aircraftName').value = ''; $('aircraftStatus').textContent = 'Aircraft preset deleted. Current values are still open.';
 };
+// on a phone the label is hidden behind the link icon, so the button turns violet while it says "Link copied"
+function shareLabel(text) { const b = $('sharePlan'); b.querySelector('.lbl').textContent = text; b.title = text; b.classList.toggle('done', text !== 'Copy plan link'); }
 $('sharePlan').onclick = async () => {
   const plan = currentPlan(); if (!plan) return;
   const url = new URL(location.href); url.hash = 'plan=' + GP.encode(plan);
-  try { await navigator.clipboard.writeText(url.href); $('planStatus').textContent = 'Plan link copied, including launch, settings and destination.'; $('sharePlan').textContent = 'Link copied'; setTimeout(() => { $('sharePlan').textContent = 'Copy plan link'; }, 3000); }
+  try { await navigator.clipboard.writeText(url.href); $('planStatus').textContent = 'Plan link copied, including launch, settings and destination.'; shareLabel('Link copied'); setTimeout(() => shareLabel('Copy plan link'), 3000); }
   catch {
     document.querySelector('[data-sec=plans]').open = true;
     if (compact.matches) setDrawer(true); else setPanel(true);
