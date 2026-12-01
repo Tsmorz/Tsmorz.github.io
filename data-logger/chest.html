@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Chest tracker · Device guide</title>
+<style>
+:root { color-scheme: light dark; --page:#f4f2ec; --panel:#fbfaf6; --ink:#1d1c19; --muted:#6a655b; --line:#c9c3b5; --accent:#b13f06; }
+@media (prefers-color-scheme:dark) { :root { --page:#0f0f0e; --panel:#1a1a18; --ink:#ebe9e3; --muted:#a19c90; --line:#3d3b36; --accent:#ff8a52; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+main { max-width:680px; padding:32px 20px 48px; margin:auto; }
+.eyebrow { color:var(--muted); font-size:12px; font-weight:650; letter-spacing:.1em; text-transform:uppercase; }
+h1 { margin:8px 0 12px; font-size:clamp(28px,6vw,40px); line-height:1.15; }
+h2 { margin:0 0 8px; font-size:20px; }
+p { margin:8px 0 12px; }
+.muted { color:var(--muted); }
+.identity { display:flex; flex-wrap:wrap; gap:8px 16px; color:var(--muted); font-size:13px; }
+code { font:13px ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+section { margin-top:20px; padding:20px; border:1px solid var(--line); background:var(--panel); }
+svg { display:block; width:100%; max-width:300px; height:auto; margin:12px auto; color:var(--accent); }
+svg text { fill:var(--ink); font:12px system-ui,sans-serif; }
+ol { margin:12px 0 0; padding-left:22px; }
+li { margin:10px 0; }
+a { color:var(--accent); }
+.note { font-size:14px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Device guide</div>
+  <h1>Chest tracker</h1>
+  <p>Three IR LEDs locate the plate. Its motion sensor supplies orientation.</p>
+  <div class="identity"><span>Board <code id="boardId">—</code></span><span>Tag <code id="tagId">—</code></span></div>
+
+  <section>
+    <h2>80 × 100 mm plate</h2>
+    <svg viewBox="0 0 230 180" role="img" aria-label="Front view: two upper LEDs 80 millimetres apart and one lower LED centred 100 millimetres below them">
+      <path d="M65 35H145L105 135Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/>
+      <g fill="currentColor"><circle cx="65" cy="35" r="5"/><circle cx="145" cy="35" r="5"/><circle cx="105" cy="135" r="5"/></g>
+      <path d="M65 14H145M65 10V18M145 10V18M176 35V135M172 35H180M172 135H180" fill="none" stroke="currentColor"/>
+      <text x="105" y="9" text-anchor="middle">80 mm</text><text x="184" y="89">100 mm</text>
+      <text x="105" y="164" text-anchor="middle">Front view · LED centres</text>
+    </svg>
+    <p>Keep all three LEDs on one rigid plate and facing forward. All three must be visible to the camera for position tracking.</p>
+  </section>
+
+  <section>
+    <h2>Using the tag</h2>
+    <ol>
+      <li><b>Use the switch to wake or sleep.</b> The default switch connects D0 (P1.00) to GND for on; open is sleep. The microphone stays off. NFC can still open this guide while tracking is off.</li>
+      <li><b>Enroll at the camera.</b> A PN532 reader with matching camera firmware reads the tag identity, plate layout and private radio enrollment data from the same antenna. A phone tap opens this public guide; it does not enroll the camera.</li>
+      <li><b>Align the orientation.</b> Enter the actual plate → IMU mounting rotation in the camera dashboard. Identity is correct only when their axes line up. Hold the plate upright and parallel to the camera image, with the LEDs facing the lens, then choose <b>Align facing camera</b>.</li>
+    </ol>
+    <p class="note">The onboard sensor has no compass. Align again after a restart or wake, a sensor orientation reset, moving the camera or changing the mounting.</p>
+    <p class="note">The P4 firmware supports a PN532 in I²C mode at address 0x24 on SDA 7 / SCL 8. Connect it before starting the camera: detection happens at boot. The physical reader is not attached or verified yet. Until one is fitted, a local reader can supply the private NDEF message through the camera dashboard.</p>
+  </section>
+
+  <section>
+    <h2>Radio and wiring</h2>
+    <p>The chest firmware sends timestamped orientation, gyro and accelerometer measurements over IEEE 802.15.4. The full tag identity and its enrollment key identify the device; a displayed short board ID or an NFC UID alone does not authenticate it.</p>
+    <p>Drive the three IR LEDs together through an <b>AO3400A N-channel MOSFET at 20 kHz</b>, with its source at GND and its gate driven by D7 (P1.09). Give each LED branch suitable current limiting. The GPIO drives the MOSFET gate; it does not supply the LEDs directly.</p>
+    <p class="note">IR output starts disabled until the LED and resistor wiring is confirmed.</p>
+  </section>
+  <section>
+    <h2>Battery profile</h2>
+    <p>This build is configured for the <b>PKCELL LP552035, 3.7 V, 350 mAh</b>: charge current <b>100 mA</b>, charge voltage <b>4.20 V</b>. Other batteries need their own validated profile; generic builds leave charging disabled.</p>
+    <p class="note">Charge only with the battery between 0 and 45 °C. The board's fixed 10 kΩ NTC input does not measure pouch temperature.</p>
+  </section>
+  <p class="note">This link contains public device identifiers only. Pairing credentials are kept in a separate NFC record and are not read by this page.</p>
+  <p><a href="./">Open the data logger</a></p>
+</main>
+<script id="chest-help-identity">
+'use strict';
+function chestHelpIdentity(search) {
+  const params = new URLSearchParams(search), board = params.get('board'), tag = params.get('tag');
+  return {
+    board: board && /^[0-9a-f]{4}$/i.test(board) ? board.toUpperCase() : null,
+    tag: tag && /^[0-9a-f]{16}$/i.test(tag) && !/^0{16}$/.test(tag) ? tag.toUpperCase() : null,
+  };
+}
+</script>
+<script>
+'use strict';
+const identity = chestHelpIdentity(location.search);
+document.getElementById('boardId').textContent = identity.board || 'not specified';
+document.getElementById('tagId').textContent = identity.tag || 'not specified';
+</script>
+</body>
+</html>

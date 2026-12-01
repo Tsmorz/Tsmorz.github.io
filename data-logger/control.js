@@ -44,6 +44,7 @@ export class ControlClient {
     this.clearTimer(pending.timer);
     this.pending.delete(report.requestId);
     if ([CONTROL_STATES.failed, CONTROL_STATES.stopped, CONTROL_STATES.expired].includes(report.state)) {
+      this.stopHeartbeats();
       pending.reject(new Error(`Actuator ${Object.entries(CONTROL_STATES).find(([, n]) => n === report.state)[0]} (${report.error})`));
     } else pending.resolve(report);
   }
@@ -60,6 +61,7 @@ export class ControlClient {
       this.pending.clear();
     }
     const generation = this.generation;
+    const heartbeatEpoch = this.heartbeatEpoch;
     const id = this.nextId++;
     if (this.nextId > 65535) this.nextId = 1;
     const bytes = encodeControl(command, id);
@@ -77,17 +79,22 @@ export class ControlClient {
     // A notification may arrive before the GATT write promise resolves.
     result.catch(() => {});
     this.writing = true;
-    try {
-      await this.write(bytes);
-      if (stopped) this.stopHeartbeats();
-      else if (generation === this.generation) this.startHeartbeats();
-    } catch (error) {
-      const pending = this.pending.get(id);
-      if (pending) this.clearTimer(pending.timer);
-      this.pending.delete(id);
-      rejectResult(error);
-    } finally { this.writing = false; }
-    return result;
+    const written = (async () => {
+      try {
+        await this.write(bytes);
+        if (stopped) this.stopHeartbeats();
+        // A timeout or failure can arrive before the transport finishes writing. Neither may
+        // renew the lease again when that old write finally settles.
+        else if (generation === this.generation && heartbeatEpoch === this.heartbeatEpoch) this.startHeartbeats();
+      } catch (error) {
+        const pending = this.pending.get(id);
+        if (pending) this.clearTimer(pending.timer);
+        this.pending.delete(id);
+        if (generation === this.generation && heartbeatEpoch === this.heartbeatEpoch) this.stopHeartbeats();
+        rejectResult(error);
+      } finally { this.writing = false; }
+    })();
+    return Promise.all([written, result]).then(([, report]) => report);
   }
   startHeartbeats() {
     if (this.closed || this.heartbeatOn) return;

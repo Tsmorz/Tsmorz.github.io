@@ -7,7 +7,7 @@ import { describeLatency, resultRow } from "./latency.js";
 import { dragSeam, gridTracks, parseSavedLayout, toFractions } from "./layout.js";
 import { headingChangeDegrees, quatFromTo, quatToEulerDegrees, rotateVector, zeroedPose } from "./pose.js";
 import { decodeFlashLog, firstSessionTag, flashSessionFiles, groupSessions, holdsSameRecording, lostSamples, startsWithSession } from "./flashlog.js";
-import { BoardRecording, LIVE_FILES, RADIO_CLOCK_COLUMNS, clockSources, competingClockSources, liveFileParts, parseEventRows, safeName, unsyncedBoards } from "./recording.js";
+import { BoardRecording, LIVE_FILES, RADIO_CLOCK_COLUMNS, SaveRecovery, clockSources, competingClockSources, liveFileParts, parseEventRows, safeName, unsyncedBoards } from "./recording.js";
 import { initReplay, openDroppedRecording, openReplayFiles, replayShown } from "./replay-view.js";
 import { clockRoleChanges } from "./clock-roles.js";
 import { syncBoard } from "./settings-sync.js";
@@ -1894,6 +1894,7 @@ const FLUSH_MS = 2000;
 const ABANDONED_MS = 15000;
 const spoolLock = (id) => `recording:${id}`;
 const spoolReady = openSpool();
+const saveRecovery = new SaveRecovery();
 spoolReady.then(({ durable }) => { recorder.durable = durable; });
 
 function holdLock(name) {
@@ -2084,8 +2085,9 @@ const rowCount = (chunks) => chunks.reduce((count, chunk) => count + chunk.split
  * Puts a spooled recording together into its session folder (or downloads), with session.json,
  * then frees the spool. `extra`: chunks the spool couldn't take. Reports the result in the status.
  */
-async function saveLiveRecording(record, folder, extra = []) {
-  const { spool } = await spoolReady;
+async function saveLiveRecording(record, folder, extra) {
+  const { spool, durable } = await spoolReady;
+  const pending = saveRecovery.keep(record, extra);
   const entries = [];
   const saved = [];
   const synced = [];
@@ -2094,7 +2096,7 @@ async function saveLiveRecording(record, folder, extra = []) {
     for (const [key, meta] of Object.entries(record.members)) {
       const chunksOf = async (file) => [
         ...(await spool.chunks(record.id, key, file)),
-        ...extra.filter((chunk) => chunk.member === key && chunk.file === file).map((chunk) => chunk.text),
+        ...pending.extra.filter((chunk) => chunk.member === key && chunk.file === file).map((chunk) => chunk.text),
       ];
       const eventChunks = await chunksOf("events.csv");
       const events = parseEventRows(eventChunks.join(""));
@@ -2126,11 +2128,15 @@ async function saveLiveRecording(record, folder, extra = []) {
     };
     entries.push(await saveFile(folder, [record.session], "session.json", [JSON.stringify(manifest, null, 2) + "\n"]));
   } catch (error) {
-    setRecStatus(`Save failed: ${error.message}. The recording is kept in this browser: save it again below.`, { bad: true });
+    const kept = !durable || pending.extra.length
+      ? "The recording has rows kept only in this tab: keep it open and save again below."
+      : "The recording is kept in this browser: save it again below.";
+    setRecStatus(`Save failed: ${error.message}. ${kept}`, { bad: true });
     renderRecovery();
     return;
   }
   await spool.remove(record.id).catch(() => {});
+  saveRecovery.forget(record.id);
   renderRecovery();
 
   const where = folder ? `${folder.name}/${record.session}/` : "your downloads";
@@ -2147,13 +2153,15 @@ let recoverable = null;
 async function renderRecovery() {
   const { spool } = await spoolReady;
   let waiting = [];
+  let held = null;
   try {
-    const held = navigator.locks ? new Set((await navigator.locks.query()).held.map((lock) => lock.name)) : null;
-    const abandoned = (record) => (held ? !held.has(spoolLock(record.id)) : Date.now() - record.updated > ABANDONED_MS);
-    waiting = (await spool.list()).filter((record) => !(recorder.active && record.id === recorder.spoolId) && (record.stopped || abandoned(record)));
+    held = navigator.locks ? new Set((await navigator.locks.query()).held.map((lock) => lock.name)) : null;
+    waiting = await spool.list();
   } catch {
-    /* nothing to offer */
+    /* failed exports still have their metadata and remaining rows in this tab */
   }
+  const abandoned = (record) => (held ? !held.has(spoolLock(record.id)) : Date.now() - record.updated > ABANDONED_MS);
+  waiting = saveRecovery.list(waiting).filter((record) => !(recorder.active && record.id === recorder.spoolId) && (record.stopped || abandoned(record)));
   for (const record of waiting.filter((record) => !Object.keys(record.members).length)) spool.remove(record.id).catch(() => {});
   recoverable = waiting.filter((record) => Object.keys(record.members).length).sort((a, b) => b.updated - a.updated)[0] ?? null;
   $("rec-recover").hidden = !recoverable;
@@ -2174,8 +2182,10 @@ $("rec-recover-save").addEventListener("click", async () => {
   await saveLiveRecording(record, folder);
 });
 $("rec-recover-discard").addEventListener("click", async () => {
-  if (!recoverable || !confirm(`Discard ${recoverable.session} for good? It can't be got back.`)) return;
-  await (await spoolReady).spool.remove(recoverable.id).catch(() => {});
+  const record = recoverable;
+  if (!record || !confirm(`Discard ${record.session} for good? It can't be got back.`)) return;
+  await (await spoolReady).spool.remove(record.id).catch(() => {});
+  saveRecovery.forget(record.id);
   renderRecovery();
 });
 
@@ -2197,7 +2207,7 @@ $("record").addEventListener("click", async () => {
 
 // Leaving mid-recording, mid-upload or mid-update stops it, so the browser asks first.
 window.addEventListener("beforeunload", (event) => {
-  if (recorder.active || flashBusy.upload || [...firmwareJobs.values()].some((job) => job.active)) event.preventDefault();
+  if (recorder.active || saveRecovery.size || flashBusy.upload || [...firmwareJobs.values()].some((job) => job.active)) event.preventDefault();
 });
 // The last rows, in case the page is closing.
 window.addEventListener("pagehide", () => recorder.active && flushRecording());

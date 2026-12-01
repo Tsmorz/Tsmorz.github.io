@@ -237,3 +237,34 @@ export function liveFileParts(file, chunks, events) {
     return lines.map((line, i) => `${line},${states[i]}\n`).join("");
   })];
 }
+
+/**
+ * Recordings awaiting a successful export. Keep their metadata and any rows the browser's
+ * storage refused for as long as this page lives, including through another recording. Recovery
+ * merges these with stored records: the stopped metadata may also have failed to reach storage.
+ */
+export class SaveRecovery {
+  constructor() {
+    this.pending = new Map();
+  }
+
+  keep(record, extra) {
+    const pending = { record: { ...record, updated: record.updated ?? Date.now() }, extra: extra ?? this.pending.get(record.id)?.extra ?? [] };
+    this.pending.set(record.id, pending);
+    return pending;
+  }
+
+  list(stored) {
+    const records = new Map(stored.map((record) => [record.id, record]));
+    for (const { record } of this.pending.values()) records.set(record.id, record);
+    return [...records.values()];
+  }
+
+  forget(id) {
+    this.pending.delete(id);
+  }
+
+  get size() {
+    return this.pending.size;
+  }
+}

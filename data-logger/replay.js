@@ -155,6 +155,7 @@ function lineFit(x, y, keep) {
     sxy += x[i] * y[i];
   }
   const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+  if (!Number.isFinite(slope) || slope <= 0) return null;
   return { slope, intercept: (sy - slope * sx) / n };
 }
 
@@ -169,7 +170,9 @@ export function roughHostClock(us, hostMs) {
   // Relative to the first point: epoch milliseconds leave little precision for the fraction.
   const x = Float64Array.from(us, (value) => value - us0);
   const y = Float64Array.from(hostMs, (value) => value - h0);
-  let fit = x.length > 1 && x.at(-1) > 0 ? lineFit(x, y, () => true) : { slope: 1e-3, intercept: 0 };
+  // Every sample in a notification shares its host arrival time. A short recording consisting
+  // of one batch therefore has no host clock slope to fit: keep the board's nominal time scale.
+  let fit = (x.length > 1 && x.at(-1) > 0 ? lineFit(x, y, () => true) : null) ?? { slope: 1e-3, intercept: 0 };
   const residual = (i) => y[i] - (fit.intercept + fit.slope * x[i]);
   const restOnEarliest = () => {
     let lowest = Infinity;
@@ -181,7 +184,7 @@ export function roughHostClock(us, hostMs) {
   let earlyCount = 0;
   for (let i = 0; i < x.length; i++) if (early(i)) earlyCount++;
   if (earlyCount >= 2 && x.length > 1 && x.at(-1) > 0) {
-    fit = lineFit(x, y, early);
+    fit = lineFit(x, y, early) ?? fit;
     restOnEarliest();
   }
   return { us0, h0: h0 + fit.intercept, perUs: fit.slope };
