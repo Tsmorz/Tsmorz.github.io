@@ -62,6 +62,13 @@ export async function kvSet(key, value) {
 // ---- recording spool ----------------------------------------------------------------------
 // A spool is { id, updated (epoch ms), ...whatever app.js keeps about the recording }, with its
 // rows as chunks of CSV text per board (`member`) and file.
+// Several tabs can start at the same millisecond. A timestamp alone would replace one recording
+// with the other and mix their chunks under the same key.
+const spoolRecord = (record) => ({
+  ...record,
+  id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  updated: Date.now(),
+});
 
 class IdbSpool {
   constructor(db) {
@@ -69,7 +76,7 @@ class IdbSpool {
   }
 
   async create(record) {
-    const spool = { ...record, id: `${Date.now()}`, updated: Date.now() };
+    const spool = spoolRecord(record);
     const transaction = this.db.transaction("spools", "readwrite");
     transaction.objectStore("spools").put(spool);
     await committed(transaction);
@@ -127,7 +134,7 @@ class MemorySpool {
   }
 
   async create(record) {
-    const spool = { ...record, id: `${Date.now()}`, updated: Date.now() };
+    const spool = spoolRecord(record);
     this.spools.set(spool.id, spool);
     return spool;
   }

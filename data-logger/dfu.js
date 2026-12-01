@@ -32,6 +32,7 @@ export class SmpClient {
     this.reassembler = new SmpReassembler();
     // Requests can overlap, but each one's writes must reach the board back to back.
     this.sending = Promise.resolve();
+    this.closed = false;
   }
 
   /** Feed every notification from the SMP characteristic here. */
@@ -44,7 +45,7 @@ export class SmpClient {
         continue;
       }
       const pending = this.waiting.get(reply.seq);
-      if (!pending) continue;
+      if (!pending || reply.op !== pending.op || reply.group !== pending.group || reply.id !== pending.id) continue;
       this.settle(reply.seq);
       const error = smpError(reply.body);
       if (error) pending.reject(new Error(error));
@@ -59,32 +60,40 @@ export class SmpClient {
 
   /** Sends one request and resolves with the reply body, or rejects with the board's error. */
   async request(op, group, id, body = {}, { timeoutMs = REPLY_TIMEOUT_MS } = {}) {
+    if (this.closed) throw new Error("the board disconnected");
+    if (this.waiting.size >= 256) throw new Error("too many SMP requests are waiting");
+    while (this.waiting.has(this.seq)) this.seq = (this.seq + 1) & 0xff;
     const seq = this.seq;
     this.seq = (this.seq + 1) & 0xff;
     const frame = encodeSmp({ op, group, id, seq, body });
+    let pending;
     const reply = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(seq);
         this.reassembler.reset();
         reject(new Error("the board didn't answer"));
       }, timeoutMs);
-      this.waiting.set(seq, { resolve, reject, timer });
+      pending = { resolve, reject, timer, op: op + 1, group, id };
+      this.waiting.set(seq, pending);
     });
     const sent = this.sending.then(async () => {
-      for (const part of fragments(frame, WRITE_BYTES)) await this.write(part);
+      for (const part of fragments(frame, WRITE_BYTES)) {
+        if (this.closed || this.waiting.get(seq) !== pending) throw new Error("SMP request is no longer active");
+        await this.write(part);
+      }
+    }).catch(error => {
+      if (this.waiting.get(seq) === pending) this.settle(seq);
+      throw error;
     });
     this.sending = sent.catch(() => {});
-    try {
-      await sent;
-    } catch (error) {
-      this.settle(seq);
-      throw error;
-    }
-    return reply;
+    // Observe both immediately: a timeout/disconnect must reach the caller even when a GATT
+    // write never settles, and must never become an unhandled rejection while writing.
+    return Promise.all([sent, reply]).then(([, body]) => body);
   }
 
   /** Fails every request still waiting, e.g. when the link drops. */
   close(error) {
+    this.closed = true;
     for (const [seq, pending] of this.waiting) {
       this.settle(seq);
       pending.reject(error);

@@ -8,6 +8,44 @@
 
 export const CHANGELOG = [
   {
+    id: "2026-12-02-chest-tag",
+    date: "2026-12-02",
+    firmware: "next",
+    title: "A separate three-LED chest tag",
+    items: [
+      "A dedicated chest-tag image sends IMU orientation over IEEE 802.15.4 for an 80 × 100 mm three-LED plate, with NFC help and camera enrollment.",
+      "The chest tag has its own maintained switch and PKCELL 350 mAh charging profile. Its microphone stays off; existing Bluetooth controller firmware keeps its current role.",
+    ],
+  },
+  {
+    id: "2026-11-16-pairing-entropy",
+    date: "2026-11-16",
+    firmware: "next",
+    title: "Pairing requires a fresh code",
+    items: [
+      "A board that cannot generate a fresh pairing code refuses new pairings until restarted, rather than accepting a default or previously used code. Existing bonds can still reconnect.",
+    ],
+  },
+  {
+    id: "2026-11-16-recording-recovery",
+    date: "2026-11-16",
+    title: "Safer recording recovery and Bluetooth requests",
+    items: [
+      "Recordings stay available for another save attempt when browser storage and exporting both fail. Keep the tab open if the page says some rows are only in memory. Recordings started in separate tabs keep separate storage IDs.",
+      "Firmware updates and actuator commands report timeouts even when a Bluetooth write stalls. Failed actuator commands stop renewing playback, and delayed writes cannot restart those renewals.",
+      "Very short recordings replay with their original sample spacing.",
+    ],
+  },
+  {
+    id: "2026-11-16-flash-log-gaps",
+    date: "2026-11-16",
+    firmware: "next",
+    title: "Reliable timestamps when recording buffers fill",
+    items: [
+      "Samples dropped by a full recording buffer leave visible gaps without shifting later samples' times. Recordings reserve room for their end marker, including while flash writes are in progress.",
+    ],
+  },
+  {
     id: "2026-11-16-no-erm",
     date: "2026-11-16",
     firmware: "next",
