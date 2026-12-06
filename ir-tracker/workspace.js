@@ -48,7 +48,7 @@
   cameraTab.addEventListener('click', () => sideTab(false)); imuTab.addEventListener('click', () => sideTab(true)); sideNav.append(cameraTab, imuTab); sideTab(false);
   const pickerLabel = make('label', 'workspace-camera-picker', 'Controls'), picker = make('select'); picker.id = 'cameraPicker'; picker.setAttribute('aria-label', 'Active camera controls'); pickerLabel.append(picker);
   cameraPanel.append(sideNav, pickerLabel, cameraPane, imuPane);
-  const empty = $('camerasEmpty'); empty.replaceChildren(make('h3', '', 'Connect camera controls.'), make('p'), make('button', 'button small', 'Connect controls'), make('button', 'button small quiet open-network-camera', 'Open Camera'));
+  const empty = $('camerasEmpty'); empty.replaceChildren(make('h3', '', 'Connect camera controls.'), make('p'), make('button', 'button small', 'Connect controls'), make('button', 'button small quiet open-network-camera', 'Open Cameras'));
   const emptyConnect = empty.querySelector('button'); emptyConnect.type = 'button'; emptyConnect.addEventListener('click', () => $('connectCamera').click());
   const openNetwork = empty.querySelector('.open-network-camera'); openNetwork.type = 'button'; openNetwork.hidden = true; openNetwork.addEventListener('click', () => $('cameraToolsTab').click());
   let selected = '', known = new Set();
@@ -80,10 +80,10 @@
       detail: [previews.length > 1 ? preview.side.toUpperCase() : '', preview.size, preview.rate].filter(Boolean).join(' · ')}));
     if (network) connectionModels.push({key: 'wifi:' + network.deviceId, transport: 'wifi', phase: network.state,
       label: network.name || `Camera ${String(network.deviceId || '').slice(-6).toUpperCase()}`, good: networkLive,
-      status: networkLive ? 'WIFI CONNECTED' : 'WIFI STALE', detail: 'Controls in Camera'});
+      status: networkLive ? 'WIFI CONNECTED' : 'WIFI STALE', detail: 'Controls in Cameras'});
     connectionList.render(connectionModels);
     empty.querySelector('h3').textContent = live.length ? 'Video is connected.' : networkLive ? 'Camera is connected.' : previews.length ? 'Opening camera video…' : 'Connect a camera.';
-    empty.querySelector('p').textContent = networkLive ? 'WiFi controls are available in Camera. Connect USB-C controls for settings and IMU data here.' : live.length ? 'Connect USB-C controls for camera settings and IMU data.' : previews.length ? 'Allow webcam access to see its picture. USB-C controls connect separately.' : 'Use Connect webcam for the picture, or connect USB-C controls for settings and IMU data.';
+    empty.querySelector('p').textContent = networkLive ? 'WiFi controls are available in Cameras. Connect USB-C controls for settings and IMU data here.' : live.length ? 'Connect USB-C controls for camera settings and IMU data.' : previews.length ? 'Allow webcam access to see its picture. USB-C controls connect separately.' : 'Use Connect webcam for the picture, or connect USB-C controls for settings and IMU data.';
     openNetwork.hidden = !networkLive;
     emptyConnect.disabled = $('connectCamera').disabled;
     detailsButton.classList.toggle('has-connections', !!(connections || records.some((r) => r.camera.state.phase === 'connected')));

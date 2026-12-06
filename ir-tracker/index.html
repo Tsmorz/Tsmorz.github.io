@@ -54,11 +54,11 @@
     <a class="brand" href="./" aria-label="IR Tracker workspace home"><img src="icon.svg" width="34" height="34" alt=""><span>IR TRACKER <small>DEVICE WORKSPACE</small></span></a>
     <nav class="workspace-tabs" role="tablist" aria-label="Device workspace">
       <button type="button" class="workspace-tab" id="workspaceTab" role="tab" aria-selected="true" aria-controls="workspacePanel">View</button>
-      <button type="button" class="workspace-tab" id="cameraToolsTab" role="tab" aria-selected="false" aria-controls="cameraToolsPanel" tabindex="-1">Camera</button>
+      <button type="button" class="workspace-tab" id="cameraToolsTab" role="tab" aria-selected="false" aria-controls="cameraToolsPanel" tabindex="-1">Cameras</button>
       <button type="button" class="workspace-tab" id="nrfTab" role="tab" aria-selected="false" aria-controls="nrfPanel" tabindex="-1">Controllers</button>
       <button type="button" class="workspace-tab" id="updatesTab" role="tab" aria-selected="false" aria-controls="updatesPanel" tabindex="-1">Updates</button>
     </nav>
-    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet" id="whats-new-key" popovertarget="whats-new">What's new</button><button type="button" class="button quiet" id="workspaceAudioOpen">Audio</button><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
+    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet" id="whats-new-key" popovertarget="whats-new">What's new</button><button type="button" class="button quiet voice-open" id="voiceOpen">Audio &amp; voice</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
   </header>
   <main>
     <section id="workspacePanel" role="tabpanel" aria-labelledby="workspaceTab">
@@ -123,9 +123,9 @@
 
     </section>
     <section id="cameraToolsPanel" class="controller-panel" role="tabpanel" aria-labelledby="cameraToolsTab" hidden>
-      <a id="cameraToolsStandalone" href="./camera/" target="_blank" rel="noopener" hidden>Open camera separately ↗</a>
-      <p id="cameraToolsState" class="message" role="status">Opening camera…</p>
-      <div class="controller-frame-wrap"><iframe id="cameraToolsFrame" title="Camera dashboard and calibration tools" allow="clipboard-write; fullscreen"></iframe></div>
+      <a id="cameraToolsStandalone" href="./camera/" target="_blank" rel="noopener" hidden>Open Cameras separately ↗</a>
+      <p id="cameraToolsState" class="message" role="status">Opening Cameras…</p>
+      <div class="controller-frame-wrap"><iframe id="cameraToolsFrame" title="Cameras dashboard and calibration tools" allow="clipboard-write; fullscreen"></iframe></div>
     </section>
     <section id="nrfPanel" class="nrf-workspace" role="tabpanel" aria-labelledby="nrfTab" hidden>
       <p id="controllerState" class="message" role="status">Opening controllers…</p>

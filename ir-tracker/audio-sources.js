@@ -46,28 +46,7 @@
     let storage; try { storage = root.localStorage; } catch (_) {}
     const registry = new Registry({computer, camera: () => root.P4CameraAudioWorkspace, controllers: () => root.P4NrfWorkspace, storage,
       speaking: () => !!root.P4VoiceWorkspace?.audioBusy?.(), changed: () => root.dispatchEvent(new root.CustomEvent('p4-audio-selectionchange'))});
-    const document = root.document, open = document?.getElementById('workspaceAudioOpen');
-    if (!open) return registry;
-    const panel = document.createElement('div'); panel.id = 'workspaceAudioPanel'; panel.className = 'workspace-audio'; panel.setAttribute('popover', '');
-    panel.innerHTML = '<div class="camera-recording-heading"><h2>Audio source</h2><button type="button" class="button quiet" popovertarget="workspaceAudioPanel" popovertargetaction="hide" aria-label="Close audio source">×</button></div><label for="workspaceMicrophone">Microphone<select id="workspaceMicrophone"></select></label><p id="workspaceAudioState" role="status"></p><p>Used by Camera recordings and Voice &amp; notes. Microphone access starts only when you press Record or Talk. Controller microphone streaming pauses its IMU transmission.</p>';
-    document.body.append(panel); open.setAttribute('popovertarget', panel.id);
-    const select = panel.querySelector('select'), state = panel.querySelector('[role=status]'); let signature = '';
-    function render() {
-      const devices = registry.devices(), next = JSON.stringify(devices);
-      if (signature !== next) {
-        signature = next; select.replaceChildren();
-        for (const device of devices) { const option = new root.Option(device.name + (device.available ? '' : ` · ${device.reason || 'unavailable'}`), device.key); option.disabled = !device.available; select.add(option); }
-      }
-      select.value = registry.selected(); select.disabled = registry.busy;
-      state.textContent = registry.busy ? 'Finish the current take before changing microphones.' : 'This source is shared across the workspace.';
-      open.title = devices.find((device) => device.key === registry.selected())?.name || 'Audio source';
-    }
-    select.addEventListener('change', () => { registry.choose(select.value); render(); });
-    panel.addEventListener('toggle', (event) => { if (event.newState === 'open') void registry.refresh().catch((error) => { state.textContent = error.message; }); render(); });
-    for (const event of ['p4-audio-selectionchange', 'p4-audio-sourceschange']) root.addEventListener(event, render);
-    for (const event of ['p4-workspacechange', 'p4-networkchange', 'p4-controllerschange']) document.addEventListener(event, render);
-    root.setInterval(() => { if (panel.matches(':popover-open') || registry.busy) render(); }, 250);
-    render(); return registry;
+    return registry;
   }
   return {NONE, Registry, mount};
 });

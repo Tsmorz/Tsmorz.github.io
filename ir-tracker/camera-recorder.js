@@ -161,7 +161,7 @@
     const $ = (id) => document.getElementById(id); let owner = null, startEpoch = 0, selectedTake = null, playing = false, playAt = 0, position = 0, raf = null, urls = [], audioSignature = '';
     const cameraSource = () => {
       const frame = $('cameraToolsFrame'), doc = frame?.contentDocument, api = frame?.contentWindow?.P4CameraCapture, start = api?.snapshot?.();
-      if (!start?.connected || !start.camera?.id) throw new Error('Connect and unlock a camera in Camera first.');
+      if (!start?.connected || !start.camera?.id) throw new Error('Connect and unlock a camera in Cameras first.');
       const valid = () => { const next = api.snapshot(); return frame.contentDocument === doc && next.connected && next.camera.id === start.camera.id && next.epoch === start.epoch; };
       return {camera: {...start.camera, view_turns: start.viewTurns || 0, mirror_view: !!start.mirrorView, width: start.blobs?.w || api.image()?.naturalWidth || 640, height: start.blobs?.h || api.image()?.naturalHeight || 400},
         valid, image: api.image,

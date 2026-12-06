@@ -70,7 +70,8 @@ export function takeClock(seconds) {
 
 /** Copy the workspace's intent at capture time, never a later tab selection. */
 export function transcriptIntent(value) {
-  return value && ["notes", "commands"].includes(value.mode) && typeof value.enabled === "boolean" ? {mode: value.mode, enabled: value.enabled} : null;
+  return value && ["notes", "commands"].includes(value.mode) && typeof value.enabled === "boolean" && (value.generation === undefined || Number.isSafeInteger(value.generation) && value.generation >= 0)
+    ? {mode: value.mode, enabled: value.enabled, ...(value.generation === undefined ? {} : {generation: value.generation})} : null;
 }
 
 /** A final transcript's public text/source envelope, never its audio or Board object. */

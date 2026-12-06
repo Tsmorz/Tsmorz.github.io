@@ -4,7 +4,7 @@
 .topbar .brand img{width:29px;height:29px}
 .topbar .brand small{font-size:7px;margin-top:5px}
 .topbar .workspace-tabs{align-self:stretch;align-items:stretch;justify-content:flex-start;flex:0 0 auto;gap:24px;margin:0 0 0 32px;border:0}
-.topbar .workspace-tab{padding:0 2px;min-height:52px;font-size:12px;white-space:nowrap}
+.topbar .workspace-tab{padding:0 2px;min-height:52px;white-space:nowrap}
 .topbar .workspace-tab[aria-selected=true]::after{bottom:0}
 .topbar .top-actions{gap:12px;margin-left:auto}
 @media(max-width:1200px){.topbar .offline-state{display:none}.topbar .workspace-tabs{gap:13px}.topbar .workspace-tab{font-size:11px}.topbar .brand small{display:none}}

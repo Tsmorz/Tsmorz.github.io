@@ -3,7 +3,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     root.P4Controller = api;
-    api.mount(root.document, root, {panelId: 'cameraToolsPanel', frameId: 'cameraToolsFrame', noticeId: 'cameraToolsState', linkId: 'cameraToolsStandalone', source: './camera/', label: 'camera', ready: '#hostedCameraConnect', permissions: 'clipboard-write; fullscreen', reportCamera: true});
+    api.mount(root.document, root, {panelId: 'cameraToolsPanel', frameId: 'cameraToolsFrame', noticeId: 'cameraToolsState', linkId: 'cameraToolsStandalone', source: './camera/', label: 'Cameras page', ready: '#hostedCameraConnect', permissions: 'clipboard-write; fullscreen', reportCamera: true});
   }
 })(typeof globalThis === 'object' ? globalThis : this, function (root) {
   'use strict';

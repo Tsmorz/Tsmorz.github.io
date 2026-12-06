@@ -1,6 +1,6 @@
 /* Firmware updates use the workspace's own instrument colours and controls. */
 .workspace-tabs{display:flex;gap:26px;border-bottom:1px solid var(--rule);margin:-8px 0 29px}
-.workspace-tab{position:relative;min-height:43px;padding:0 0 13px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:650;letter-spacing:.015em}
+.workspace-tab{position:relative;min-height:43px;padding:0 0 13px;border:0;background:transparent;color:var(--muted);font:var(--type-nav);font-stretch:var(--type-key-width);letter-spacing:.02em}
 .workspace-tab[aria-selected=true]{color:var(--text)}
 .workspace-tab[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--sig)}
 .updates-heading{margin-bottom:28px}.updates-heading h1{max-width:900px}.updates-heading .intro{max-width:690px}
