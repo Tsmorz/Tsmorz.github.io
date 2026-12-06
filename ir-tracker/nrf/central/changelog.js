@@ -9,6 +9,16 @@ import {document, window} from './central-context.js';
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-tracking-usb-network-and-dismiss",
+    date: "2026-12-06",
+    title: "Controller monitoring and matching workspace panels",
+    items: [
+      "The workspace is labelled Real-time object tracking. Updates follows the same compact typography, borders and controls as Cameras and Controllers, with stacked sections on phones.",
+      "Devices has an X to close it. Click away to close workspace popups and controller settings; dragging from inside leaves them open. Closing a capture panel stops its microphone or recording safely.",
+      "View shows the camera's controller orientation, gyro and acceleration through its network connection. Choose a known camera's USB network route to carry these readings alongside video on the native four-pin cable; older or disconnected readings are marked as last samples.",
+    ],
+  },
+  {
     id: "2026-12-06-cameras-audio-and-voice",
     date: "2026-12-06",
     title: "Matching type and one Audio & voice panel",

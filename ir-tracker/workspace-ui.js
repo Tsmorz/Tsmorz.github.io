@@ -48,7 +48,7 @@
     title.append(el('h3'), el('p', 'device-owner')); header.append(title, el('span', 'status-pill'));
     const values = el('div', 'device-readouts');
     for (const label of ['Reported RX', 'Sample age', 'Declared']) { const dl = el('dl'); dl.append(el('dt', '', label), el('dd')); values.append(dl); }
-    const detail = el('div', 'device-detail'); for (let i = 0; i < 4; i++) detail.append(el('p'));
+    const detail = el('div', 'device-detail'); for (let i = 0; i < 7; i++) detail.append(el('p'));
     card.append(header, values, detail); return card;
   }
   function paintDeviceCard(card, model) {
@@ -57,7 +57,7 @@
     const badge = card.querySelector('.status-pill'); text(badge, model.badge); badge.className = `status-pill ${model.live ? 'good' : 'warn'}`;
     const values = card.querySelectorAll('dd'); [model.rate, model.age, model.declared].forEach((value, i) => text(values[i], value));
     const details = card.querySelectorAll('.device-detail p');
-    [model.radio, model.tracking, model.position, model.device].forEach((value, i) => { text(details[i], value); details[i].hidden = !value; });
+    [model.radio, model.tracking, model.position, model.device, model.quaternion, model.gyro, model.acceleration].forEach((value, i) => { text(details[i], value); details[i].hidden = !value; });
     card.p4DeviceSnapshot = model;
   }
   function previewError(error, generation, state) { return state.generation !== generation && state.error ? state.error : error.message; }

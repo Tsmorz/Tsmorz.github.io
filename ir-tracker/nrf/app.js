@@ -141,18 +141,25 @@ function setSettingsOpen(open) {
 $("settings").addEventListener("click", () => setSettingsOpen($("settings-drawer").hidden));
 $("settings-close").addEventListener("click", () => setSettingsOpen(false));
 window.addEventListener("resize", () => !$("settings-drawer").hidden && setSettingsOpen(true));
-const drawerDialogOpen = () => $("fw-dialog").open || $("panel-dialog").open || $("act-dialog").open || $("joy-dialog").open;
+const drawerDialogOpen = () => ["fw-dialog", "panel-dialog", "cal-dialog", "act-dialog", "joy-dialog"].some((id) => $(id).open) || !!document.querySelector(":popover-open");
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("settings-drawer").hidden && !drawerDialogOpen()) setSettingsOpen(false);
 });
-// A press anywhere else closes it too, except on its own key (which toggles it) and in the
-// dialogs it opens. The press still does whatever it was for, e.g. picks a board.
-document.addEventListener("pointerdown", (event) => {
-  const drawer = $("settings-drawer");
-  if (drawer.hidden || drawerDialogOpen()) return;
-  if (drawer.contains(event.target) || $("settings").contains(event.target)) return;
-  setSettingsOpen(false);
-});
+// The central workspace owns cross-shadow/iframe gestures. Standalone pages
+// require both pointer ends outside so dragging a slider or selecting text
+// beyond the drawer never dismisses it.
+if (!(window.P4_CENTRAL_WORKSPACE && window.P4Dismiss)) {
+  let drawerPress = null;
+  const outsideDrawer = (event) => !$("settings-drawer").contains(event.target) && !$("settings").contains(event.target);
+  document.addEventListener("pointerdown", (event) => {
+    drawerPress = !$("settings-drawer").hidden && !drawerDialogOpen() && event.isPrimary !== false && event.button === 0 && outsideDrawer(event) ? event.pointerId : null;
+  });
+  document.addEventListener("pointerup", (event) => {
+    const pressed = drawerPress; drawerPress = null;
+    if (pressed !== null && pressed === event.pointerId && !$("settings-drawer").hidden && !drawerDialogOpen() && outsideDrawer(event)) setSettingsOpen(false);
+  });
+  document.addEventListener("pointercancel", () => { drawerPress = null; });
+}
 
 // ---- draggable seams ----------------------------------------------------------------------
 // In the laptop layout the seams between panels can be dragged, or moved with the arrow keys once
@@ -2901,17 +2908,19 @@ $("fw-route").addEventListener("change", () => showFirmwareRoute(firmwareRoute()
 // stays open under it (its own handler leaves it alone while a dialog is open). Both ends of the
 // click must be outside, so a text selection dragged out of the dialog doesn't close it.
 function closeOnBackdropClick(dialog) {
+  if (window.P4_CENTRAL_WORKSPACE && window.P4Dismiss) return;
   const outside = (event) => {
     if (event.target !== dialog) return false;
     const box = dialog.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (event) => (pressedOutside = outside(event)));
-  dialog.addEventListener("click", (event) => {
-    if (pressedOutside && outside(event)) dialog.close();
-    pressedOutside = false;
+  let pressedOutside = null;
+  dialog.addEventListener("pointerdown", (event) => (pressedOutside = event.isPrimary !== false && event.button === 0 && outside(event) ? event.pointerId : null));
+  dialog.addEventListener("pointerup", (event) => {
+    const pressed = pressedOutside; pressedOutside = null;
+    if (dialog.open && pressed !== null && pressed === event.pointerId && outside(event)) dialog.close();
   });
+  dialog.addEventListener("pointercancel", () => { pressedOutside = null; });
 }
 
 async function takeImageFile(file) {

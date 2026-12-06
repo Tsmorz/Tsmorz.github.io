@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f2ec">
   <meta name="description" content="Connect P4 IR cameras over USB, watch their webcam preview and keep IMU radio traffic clear of camera WiFi.">
-  <title>IR Tracker · Device workspace</title>
+  <title>IR Tracker · Real-time object tracking</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
@@ -24,6 +24,7 @@
   <script defer src="webcams.js"></script>
   <script defer src="page-cache.js"></script>
   <script defer src="workspace-ui.js"></script>
+  <script defer src="dismiss.js"></script>
   <script defer src="picture-view.js"></script>
   <script defer src="app.js"></script>
   <script defer src="stereo-math.js"></script>
@@ -52,8 +53,8 @@
 </head>
 <body class="dashboard-page">
   <header class="topbar">
-    <a class="brand" href="./" aria-label="IR Tracker workspace home"><img src="icon.svg" width="34" height="34" alt=""><span>IR TRACKER <small>DEVICE WORKSPACE</small></span></a>
-    <nav class="workspace-tabs" role="tablist" aria-label="Device workspace">
+    <a class="brand" href="./" aria-label="IR Tracker real-time object tracking home"><img src="icon.svg" width="34" height="34" alt=""><span>IR TRACKER <small>REAL-TIME OBJECT TRACKING</small></span></a>
+    <nav class="workspace-tabs" role="tablist" aria-label="Tracking workspace">
       <button type="button" class="workspace-tab" id="workspaceTab" role="tab" aria-selected="true" aria-controls="workspacePanel">View</button>
       <button type="button" class="workspace-tab" id="cameraToolsTab" role="tab" aria-selected="false" aria-controls="cameraToolsPanel" tabindex="-1">Cameras</button>
       <button type="button" class="workspace-tab" id="nrfTab" role="tab" aria-selected="false" aria-controls="nrfPanel" tabindex="-1">Controllers</button>
@@ -110,7 +111,8 @@
           <div class="view-corners" aria-hidden="true"></div><div class="view-caption"><span id="previewRightSize">RIGHT CAMERA</span><span id="previewRightRate">NOT CONNECTED</span></div>
         </div></div></div>
       </section>
-      <section class="camera-panel" id="viewDevices" aria-labelledby="camerasHeading">
+      <section class="camera-panel" id="viewDevices" aria-labelledby="viewDevicesHeading">
+        <div class="view-devices-heading"><h2 id="viewDevicesHeading">Devices</h2><button type="button" class="button quiet square" id="viewDevicesClose" aria-label="Close devices">×</button></div>
         <div class="section-heading"><h2 id="camerasHeading">Controls</h2><span class="count" id="cameraCount">0 CONTROLS CONNECTED</span></div>
         <div id="cameraList"></div>
         <div class="empty-camera panel" id="camerasEmpty"><div class="empty-icon" aria-hidden="true">↗</div><h3>Connect camera controls.</h3><p>Plug in its USB-C data cable, then choose <strong>Connect controls</strong>. This opens settings and IMU data; the picture uses <strong>Connect webcam</strong>.</p><p class="small">Use Chrome or Edge on a computer. Close any serial monitor using the same port.</p></div>
@@ -134,9 +136,9 @@
       <div id="nrfApp"></div>
     </section>
     <section id="updatesPanel" class="updates-panel" role="tabpanel" aria-labelledby="updatesTab" hidden>
-      <div class="updates-heading"><p class="eyebrow">FIRMWARE / LOCAL FILE</p><h1>Device updates</h1><p class="intro">Connected devices appear here. Choose one and drop its firmware.</p></div>
-      <div class="update-device-bar"><label for="updateDevice">Device<select id="updateDevice" aria-label="Device to update"><option value="">Detect connected device…</option></select></label><p id="updateDeviceInfo" role="status">Connect a device to recognize its update options.</p></div>
+      <header class="updates-toolbar"><h2>Firmware updates</h2><div class="update-device-bar"><label for="updateDevice">Device<select id="updateDevice" aria-label="Device to update"><option value="">Detect connected device…</option></select></label><p id="updateDeviceInfo" role="status">Connect a device to recognize its update options.</p></div></header>
       <div id="controllerUpdatesHost" hidden><p id="controllerUpdateState" class="message" role="status">Opening controller updater…</p></div>
+      <div class="updates-content">
       <div class="updates-grid">
         <section class="panel update-connection" aria-labelledby="updateConnectionHeading">
           <div class="panel-heading"><h2 id="updateConnectionHeading">Connection</h2><span class="update-caption">P4 + RADIO</span></div>
@@ -161,12 +163,16 @@
         </section>
       </div>
       <section class="panel update-install-panel" aria-labelledby="updateInstallHeading">
-        <div class="update-install-heading"><div><h2 id="updateInstallHeading">Review &amp; install</h2><p>Keep the camera powered and this tab open during the update.</p></div><div class="update-install-actions"><button type="button" class="button primary" id="updateInstall" disabled>Install firmware</button><button type="button" class="button quiet" id="updateCancel" disabled>Cancel</button></div></div>
+        <div class="panel-heading update-install-heading"><h2 id="updateInstallHeading">Review &amp; install</h2><div class="update-install-actions"><button type="button" class="button primary" id="updateInstall" disabled>Install firmware</button><button type="button" class="button quiet" id="updateCancel" disabled>Cancel</button></div></div>
+        <div class="update-install-body">
+        <p class="update-field-note">Keep the camera powered and this tab open during the update.</p>
         <label class="update-review" for="updateReview"><input id="updateReview" type="checkbox"><span id="updateReviewText">I have checked the selected image and the camera to update.</span></label>
         <p id="updateStatus" class="update-status" role="status">Choose a connection and drop a firmware file to begin.</p>
         <div class="update-progress"><progress id="updateProgress" value="0" max="100" aria-label="Firmware update progress"></progress><span id="updateProgressText">0%</span></div>
         <details class="update-log-details"><summary>Update log</summary><pre id="updateLog" role="log" aria-label="Firmware update log" aria-live="polite"></pre></details>
+        </div>
       </section>
+      </div>
     </section>
   </main>
   <dialog id="stereoDialog" class="stereo-dialog" aria-labelledby="stereoHeading"></dialog>

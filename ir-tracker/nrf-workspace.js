@@ -36,6 +36,9 @@
       shadow.innerHTML = await response.text(); canonicalizeAssets(shadow, base);
       context = module; context.configure({root: shadow, host, body: shadow.querySelector('.nrf-body'), actualDocument: root.document, actualWindow: root, active});
       await import(new URL('central/app.js', base).href);
+      root.P4Dismiss?.watchDialogs(shadow, {filter: (dialog) => active && (dialog.id !== 'fw-dialog' || !host.hasAttribute('data-central-firmware'))});
+      const drawer = shadow.getElementById('settings-drawer'), close = shadow.getElementById('settings-close');
+      if (drawer && close) root.P4Dismiss?.bind(drawer, {isOpen: () => !drawer.hidden && active && !host.hasAttribute('data-central-firmware'), close: () => close.click(), ignore: [shadow.getElementById('settings')], escape: true});
       return {host, root: shadow};
     })();
     return pending;

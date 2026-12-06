@@ -67,7 +67,8 @@
           if (response.ok) nativeInfo = await response.json();
         } catch (_) { /* Older firmware has no native microphone endpoint. */ }
         if (!session.valid()) { networkSources = []; return; }
-        const native = nativeChoice(session.id, session.name, nativeInfo, nativeFirmware, false, 'WiFi');
+        const networkLabel = session.transport === 'usb-network' ? 'USB network' : 'Network';
+        const native = nativeChoice(session.id, session.name, nativeInfo, nativeFirmware, false, networkLabel);
         let nativeSource = null;
         if (native.supported) {
           const previous = sources.get(native.key);
@@ -90,7 +91,7 @@
             cameraId: session.id, objectId: object.object_id, deviceId: object.device_id, name: `${object.label || 'Controller'} via ${session.name || 'camera'}`});
           // Prefer the serial instance if both links reach the same camera.
           if (!serialSources.has(key)) sources.set(key, source);
-          return {source, key, name: source.displayName + ' · camera WiFi', sourceKind: 'controller', available: true, reason: ''};
+          return {source, key, name: source.displayName + ' · camera ' + networkLabel, sourceKind: 'controller', available: true, reason: ''};
         })];
       } catch (_) { networkSources = session.valid() ? found : []; }
       finally { pending = null; window.dispatchEvent(new CustomEvent('p4-audio-sourceschange')); }

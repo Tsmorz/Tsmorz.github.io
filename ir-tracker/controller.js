@@ -10,6 +10,12 @@
   let connection = null;
   let connectionHost = '';
   let connectionSession = null;
+  const knownCameras = new Map();
+  function usbOrigin(id) {
+    return /^[0-9a-f]{12}$/.test(id || '') && !/^0+$/.test(id) ? `http://10.${parseInt(id.slice(8, 10), 16)}.${parseInt(id.slice(10), 16)}.1` : '';
+  }
+  function networkTransport(session) { return session?.secret && session.route === 'usb-network' && session.host === usbOrigin(session.ownerId) ? 'usb-network' : 'network'; }
+  const routeLabel = (transport) => transport === 'usb-network' ? 'USB network' : 'Network';
   const manualConnections = new WeakSet();
   function pauseWiredAutoConnect(child) { if (child && typeof child === 'object') manualConnections.add(child); }
   function consumeWiredAutoConnect(child) { if (!manualConnections.has(child)) return true; manualConnections.delete(child); return false; }
@@ -20,15 +26,20 @@
     for (const record of workspace?.cameras?.() || []) {
       const camera = record.camera, state = camera?.state, id = state?.identity?.device_id;
       if (state?.phase !== 'connected' || !camera.transport?.connected || !/^[0-9a-f]{12}$/.test(id || '') || /^0+$/.test(id)) continue;
-      choices.set(id, {id, name: String(state.identity.name || 'USB camera').slice(0, 64), host: `http://p4-ir-${id}.local`, access: camera.networkAccess?.() || null});
+      choices.set(id, {id, name: String(state.identity.name || 'USB camera').slice(0, 64), host: `http://p4-ir-${id}.local`, usbHost: usbOrigin(id), access: camera.networkAccess?.() || null});
     }
     return [...choices.values()];
+  }
+  function cameraChoices() {
+    const choices = new Map([...knownCameras].map(([id, value]) => [id, {...value, access: null}]));
+    for (const value of wiredCameras()) choices.set(value.id, value);
+    return [...choices.values()].slice(-4);
   }
   function audioSession() {
     const session = connectionSession, current = connection;
     if (!session || current?.state !== 'connected') return null;
     const epoch = session.epoch, id = current.deviceId;
-    return {id, name: current.name, owner: session, epoch,
+    return {id, name: current.name, owner: session, epoch, transport: networkTransport(session),
       valid: () => session.epoch === epoch && session.ownerId === id && session.identity?.device_id === id,
       request: session.request.bind(session)};
   }
@@ -43,9 +54,10 @@
     snapshots() {
       const session = this.session?.(), current = session?.valid?.() && session.authenticated;
       return this.records.map((record) => ({...record, gatewayConnected: !!current && session.owner === this.owner && session.epoch === this.epoch && session.id === this.cameraId,
-        radio: {...record.radio}, telemetry: {...record.telemetry}}));
+        radio: {...record.radio}, telemetry: {...record.telemetry,
+          ...Object.fromEntries(['quaternion', 'gyro_rad_s', 'accel_m_s2'].filter((key) => record.telemetry[key]).map((key) => [key, [...record.telemetry[key]]]))}}));
     }
-    async refresh() {
+    async refresh({live = false} = {}) {
       const session = this.session?.();
       if (!session?.authenticated || !session.valid()) return this.snapshots();
       if (this.owner !== session.owner || this.epoch !== session.epoch || this.cameraId !== session.id) {
@@ -54,7 +66,7 @@
       }
       const {owner, epoch, id: cameraId, name: cameraName} = session, now = this.now();
       if (this.pending?.owner === owner && this.pending.epoch === epoch) return this.pending.task;
-      if (this.attemptAt !== null && now - this.attemptAt >= 0 && now - this.attemptAt < 3000) return this.snapshots();
+      if (this.attemptAt !== null && now - this.attemptAt >= 0 && now - this.attemptAt < (live === true ? 200 : 3000)) return this.snapshots();
       this.attemptAt = now;
       const token = {owner, epoch};
       const valid = () => this.owner === owner && this.epoch === epoch && this.cameraId === cameraId && session.valid();
@@ -68,24 +80,31 @@
             this.registry = value.objects.filter((item) => item?.enrolled === true &&
               /^[0-9a-f]{16}$/i.test(item.object_id || '') && !/^0+$/.test(item.object_id) &&
               /^[0-9a-f]{16}$/i.test(item.device_id || '') && !/^0+$/.test(item.device_id)).map((item) => ({
-                objectId: item.object_id.toLowerCase(), deviceId: item.device_id.toLowerCase(), name: String(item.label || 'Controller').slice(0, 64)}));
+                objectId: item.object_id.toLowerCase(), deviceId: item.device_id.toLowerCase(), name: String(item.label || 'Controller').slice(0, 64),
+                maxImuHz: Number.isFinite(item.max_imu_hz) && item.max_imu_hz >= 0 && item.max_imu_hz <= 1000 ? item.max_imu_hz : null}));
             this.registryAt = this.now();
           }
+          // Start of the read is a conservative age bound: a delayed body must
+          // not make an old sample look freshly observed on arrival.
+          const observedAt = this.now();
           const response = await session.request('/objects/status');
           if (!response.ok || !valid()) return this.snapshots();
           const value = await response.json();
           if (!valid() || !Array.isArray(value.objects) || value.objects.length > 4) return this.snapshots();
-          const observedAt = this.now();
           this.records = this.registry.map((item) => {
             const status = value.objects.find((entry) => entry?.object_id?.toLowerCase() === item.objectId &&
               entry.radio?.device_id?.toLowerCase() === item.deviceId);
             const radio = status?.radio || {}, telemetry = status?.telemetry || {};
-            return {...item, key: `camera:${cameraId}:${item.objectId}`, kind: 'tag', transport: 'wifi',
+            const vector = (key, length) => Array.isArray(telemetry[key]) && telemetry[key].length === length && telemetry[key].every((v) => Number.isFinite(v) && Math.abs(v) <= 1e6) ? [...telemetry[key]] : null;
+            const timestamp = (key) => Number.isSafeInteger(telemetry[key]) && telemetry[key] >= 0 ? telemetry[key] : null;
+            return {...item, key: `camera:${cameraId}:${item.objectId}`, kind: 'tag', transport: session.transport === 'usb-network' ? 'usb-network' : 'network',
               cameraId, cameraName: cameraName || 'Camera', observedAt,
               radio: {link_online: radio.link_online, admitted: radio.admitted, tracking_enabled: radio.tracking_enabled, state: radio.state},
               telemetry: {state: telemetry.state, age_us: telemetry.age_us, rate_hz: telemetry.rate_hz,
+                source_t_us: timestamp('source_t_us'), quaternion_source_t_us: timestamp('quaternion_source_t_us'), quaternion_age_us: timestamp('quaternion_age_us'),
                 battery_mv: telemetry.battery_mv, charging: telemetry.charging, low_battery: telemetry.low_battery,
-                rssi_dbm: telemetry.rssi_dbm, lqi: telemetry.lqi}};
+                rssi_dbm: telemetry.rssi_dbm, lqi: telemetry.lqi,
+                quaternion: vector('quaternion', 4), gyro_rad_s: vector('gyro_rad_s', 3), accel_m_s2: vector('accel_m_s2', 3)}};
           });
         } catch (_) { /* Existing cached readings age; a failed refresh cannot become fresh. */ }
         finally { if (this.pending === token) this.pending = null; }
@@ -100,12 +119,12 @@
     return session ? {...session, authenticated: !!connectionSession?.secret} : null;
   }});
   function controllerHealth() { return controllerHealthCache.snapshots(); }
-  async function refreshControllerHealth() { await controllerHealthCache.refresh(); return controllerHealth(); }
+  async function refreshControllerHealth(options) { await controllerHealthCache.refresh(options); return controllerHealth(); }
   function cameraSnapshot(frame, now = Date.now()) {
     try {
       const session = frame.contentWindow?.TrackerCamera?.session, identity = session?.identity;
       if (!session?.ownerId || session.ownerId !== identity?.device_id || !/^[0-9a-f]{12}$/.test(identity.device_id) || !Number.isFinite(session.freshAt) || session.freshAt <= 0) return null;
-      return {transport: 'wifi', deviceId: identity.device_id, name: typeof identity.name === 'string' ? identity.name.slice(0, 64) : '', state: now - session.freshAt >= 0 && now - session.freshAt <= 10000 ? 'connected' : 'stale'};
+      return {transport: networkTransport(session), deviceId: identity.device_id, name: typeof identity.name === 'string' ? identity.name.slice(0, 64) : '', state: now - session.freshAt >= 0 && now - session.freshAt <= 10000 ? 'connected' : 'stale'};
     } catch (_) { return null; }
   }
   // Keep the nRF app in one document. Replacing it when switching tabs would
@@ -116,6 +135,7 @@
     const notice = document.getElementById(noticeId);
     const standalone = document.getElementById(linkId);
     if (!panel || !frame || !notice || !standalone) return null;
+    window.P4Dismiss?.watchFrame(frame);
     const url = new URL(source, document.baseURI);
     let started = false, disposed = false, statusTimer = null;
     function publishCamera() {
@@ -123,6 +143,10 @@
       const next = disposed ? null : cameraSnapshot(frame);
       try { connectionSession = next && next.state === 'connected' ? frame.contentWindow.TrackerCamera.session : null; connectionHost = connectionSession?.host || ''; }
       catch (_) { connectionHost = ''; connectionSession = null; }
+      if (connectionSession) {
+        knownCameras.set(next.deviceId, {id: next.deviceId, name: next.name, host: `http://p4-ir-${next.deviceId}.local`, usbHost: usbOrigin(next.deviceId)});
+        while (knownCameras.size > 4) knownCameras.delete(knownCameras.keys().next().value);
+      }
       if (JSON.stringify(next) === JSON.stringify(connection)) return;
       connection = next;
       document.dispatchEvent(new window.CustomEvent('p4-networkchange'));
@@ -200,5 +224,5 @@
       }
     };
   }
-  return {mount, cameraConnection, cameraSnapshot, cameraHost, wiredCameras, pauseWiredAutoConnect, consumeWiredAutoConnect, audioSession, controllerHealth, refreshControllerHealth, ControllerHealthCache};
+  return {mount, cameraConnection, cameraSnapshot, cameraHost, wiredCameras, cameraChoices, usbOrigin, networkTransport, routeLabel, pauseWiredAutoConnect, consumeWiredAutoConnect, audioSession, controllerHealth, refreshControllerHealth, ControllerHealthCache};
 });

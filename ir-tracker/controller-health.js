@@ -31,7 +31,7 @@
   }
   function tag(raw, now) {
     const device = id(raw?.deviceId, 16), camera = id(raw?.cameraId, 12), object = id(raw?.objectId, 16);
-    if (!device || !camera || !object || !['serial', 'wifi'].includes(raw.transport)) return null;
+    if (!device || !camera || !object || !['serial', 'wifi', 'network', 'usb-network'].includes(raw.transport)) return null;
     const t = raw.telemetry || {}, radio = raw.radio || {}, checkedAge = elapsed(now, raw.observedAt);
     const sourceAge = nonnegative(t.age_us), sampleAge = sourceAge !== null && checkedAge !== null ? sourceAge / 1000 + checkedAge : null;
     const gateway = raw.gatewayConnected === true, checked = checkedAge !== null && checkedAge <= 8000;
@@ -47,7 +47,7 @@
     const metrics = [receiving && finite(t.rate_hz) && t.rate_hz > 0 ? `${t.rate_hz.toFixed(1)} Hz` : '',
       measured && finite(t.rssi_dbm) && t.rssi_dbm >= -127 && t.rssi_dbm <= 0 ? `${t.rssi_dbm} dBm` : '',
       measured && Number.isInteger(t.lqi) && t.lqi >= 0 && t.lqi <= 255 ? `LQI ${t.lqi}` : ''].filter(Boolean).join(' · ');
-    const route = `CT/1 via ${raw.cameraName || 'Camera'} ${raw.transport === 'serial' ? 'USB' : 'WiFi'}`;
+    const route = `CT/1 via ${raw.cameraName || 'Camera'} ${raw.transport === 'serial' ? 'USB-C' : raw.transport === 'usb-network' ? 'USB network' : 'Network'}`;
     const detail = [route, `Device ${device.toUpperCase()}`, `Object ${object.toUpperCase()}`, `Camera ${camera.toUpperCase()}`,
       `Camera checked ${ageText(checkedAge)}`, `IMU ${ageText(sampleAge)}`, radio.admitted === false ? 'Waiting for radio admission' : '',
       t.state === 'stale' ? 'Camera reports stale IMU telemetry' : '',
@@ -109,10 +109,29 @@
     while (history.size > 32) history.delete(history.keys().next().value);
     return [...history.values()];
   }
+  function networkDevices(records, now = Date.now()) {
+    return (records || []).slice(0, 4).flatMap((raw) => {
+      const item = tag(raw, now); if (!item) return [];
+      const t = raw.telemetry || {}, checked = elapsed(now, raw.observedAt), sourceAge = nonnegative(t.age_us);
+      const sampleAge = sourceAge !== null && checked !== null ? sourceAge + checked * 1000 : null;
+      const live = raw.gatewayConnected === true && checked !== null && checked <= 8000 && t.state === 'live' && sampleAge !== null && sampleAge <= 250000;
+      const quaternionAge = nonnegative(t.quaternion_age_us), quaternionSampleAge = quaternionAge !== null && checked !== null ? quaternionAge + checked * 1000 : null;
+      const quaternionLive = raw.gatewayConnected === true && checked !== null && checked <= 8000 && quaternionSampleAge !== null && quaternionSampleAge <= 250000;
+      const vector = (values, size, label, fresh = live) => Array.isArray(values) && values.length === size && values.every(finite) ? `${fresh ? '' : 'Last '}${label}: ${values.map((v) => v.toFixed(3)).join(', ')}` : '';
+      return [{key: `network:${item.cameraId}:${item.objectId}`, camera: `network:${item.cameraId}`, objectId: item.objectId,
+        title: item.name, owner: `${raw.cameraName || 'Camera'} · ${raw.transport === 'usb-network' ? 'USB network' : 'Network'}`, live,
+        badge: !raw.gatewayConnected ? 'CAMERA OFFLINE' : live ? 'FRESH SAMPLE' : checked === null || checked > 8000 ? 'STATUS STALE' : 'LAST CHECK',
+        rate: checked !== null && checked <= 8000 && finite(t.rate_hz) && t.rate_hz >= 0 ? `${t.rate_hz.toFixed(1)} Hz` : '—',
+        age: sampleAge === null ? '—' : sampleAge < 1000000 ? `${Math.round(sampleAge / 1000)} ms` : `${(sampleAge / 1000000).toFixed(1)} s`,
+        declared: finite(raw.maxImuHz) ? `${raw.maxImuHz} Hz` : '—', radio: item.detail,
+        tracking: raw.radio?.tracking_enabled === true ? 'Tracking enabled' : raw.radio?.tracking_enabled === false ? 'Tracking disabled' : '', position: '',
+        device: `Device ${item.deviceId.toUpperCase()}`, quaternion: vector(t.quaternion, 4, 'Quaternion', quaternionLive), gyro: vector(t.gyro_rad_s, 3, 'Gyro · rad/s'), acceleration: vector(t.accel_m_s2, 3, 'Accel · m/s²')}];
+    });
+  }
   function mount(document, window) {
     const host = document?.getElementById('viewControllerHealth');
     if (!host) return null;
-    const nodes = new Map(), serialHistory = new Map(); let stopped = false;
+    const nodes = new Map(), serialHistory = new Map(); let stopped = false, refreshing = false;
     const visible = () => !document.hidden && !document.getElementById('workspacePanel')?.hidden;
     const setText = (element, value) => { if (element.textContent !== value) element.textContent = value; };
     function render() {
@@ -143,17 +162,21 @@
       return items;
     }
     async function refresh() {
-      if (stopped || !visible()) return;
-      render(); await window.P4Controller?.refreshControllerHealth?.(); if (!stopped) render();
+      if (stopped || refreshing || !visible()) return;
+      refreshing = true;
+      try {
+        render(); await window.P4Controller?.refreshControllerHealth?.({live: window.P4Workspace?.controllerMonitoring?.() === true});
+        if (!stopped) { render(); document.dispatchEvent(new window.CustomEvent('p4-controllertelemetrychange')); }
+      } finally { refreshing = false; }
     }
     const changed = () => { render(); if (visible()) void refresh(); };
     for (const event of ['p4-workspacechange', 'p4-networkchange', 'p4-controllerschange', 'visibilitychange']) document.addEventListener(event, changed);
     const panel = document.getElementById('workspacePanel'), observer = panel ? new window.MutationObserver(() => { if (visible()) void refresh(); }) : null;
     observer?.observe(panel, {attributes: true, attributeFilter: ['hidden']});
-    const timer = window.setInterval(() => { if (visible()) void refresh(); }, 1000);
+    const timer = window.setInterval(() => { if (visible()) void refresh(); }, 250);
     const dispose = () => { stopped = true; window.clearInterval(timer); observer?.disconnect(); for (const event of ['p4-workspacechange', 'p4-networkchange', 'p4-controllerschange', 'visibilitychange']) document.removeEventListener(event, changed); };
     window.addEventListener('pagehide', dispose, {once: true}); render(); if (visible()) void refresh();
     return {render, refresh, dispose};
   }
-  return {bluetooth, tag, serialSnapshots, recording, summaries, rememberSerial, mount};
+  return {bluetooth, tag, serialSnapshots, recording, summaries, rememberSerial, networkDevices, mount};
 });
