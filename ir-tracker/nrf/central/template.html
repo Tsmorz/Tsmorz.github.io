@@ -661,7 +661,8 @@
 .button:not(.small):not(.square),.nrf-body main button:not(.info):not(.h2-key){font:var(--type-button);font-stretch:var(--type-key-width);letter-spacing:.02em}
 .top-actions .button:not(.square),.nrf-body header button:not(.theme-toggle){font:var(--type-toolbar);font-stretch:var(--type-key-width);letter-spacing:.02em}
 .nrf-body header #settings,.nrf-body header #replay-key,.nrf-body header #connect{min-height:29px;padding:4px 10px;border-radius:2px}
-.nrf-body header .central-nrf-tabs button{font:var(--type-nav);font-stretch:var(--type-nav-width);text-transform:uppercase;letter-spacing:0}
+.nrf-body header .central-nrf-tabs button{height:30px;min-height:30px;padding:5px 9px;border:0;border-radius:0;font:var(--type-nav);font-stretch:var(--type-nav-width);text-transform:uppercase;letter-spacing:0;transition:none}
+.nrf-body header .central-nrf-tabs button[aria-selected=true]{color:var(--signal-ink);background:var(--inset);box-shadow:inset 0 -2px var(--signal)}
 .workspace-dialog-body label,.camera-recording-body label,.voice-dialog label,.stereo-dialog label,.nrf-body main label{font:var(--type-label)}
 .nrf-body main .hint{font:var(--type-help)}
 code,.mono{font:var(--type-mono)}

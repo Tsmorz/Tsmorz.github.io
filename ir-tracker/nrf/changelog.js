@@ -8,6 +8,15 @@
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-shared-tabs-and-camera-settings-close",
+    date: "2026-12-06",
+    title: "Matching tabs and easier camera settings",
+    items: [
+      "Cameras and Controllers use the same tab size and orange accents. Audio & voice matches the other header buttons.",
+      "Camera Settings has a close key. Click outside or press Escape to return to the previous camera tab; dragging from inside keeps Settings open.",
+    ],
+  },
+  {
     id: "2026-12-06-tracking-usb-network-and-dismiss",
     date: "2026-12-06",
     title: "Controller monitoring and matching workspace panels",

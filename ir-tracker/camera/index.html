@@ -7140,6 +7140,34 @@ if (cameraHosted) {
       }
     } catch (_) { /* Standalone/cross-origin use keeps the device font defaults. */ }
   }
+  function settingsPanel(document, window) {
+    const pane = document.querySelector('[data-pane="system"]'), key = document.getElementById('settingsKey');
+    if (!pane || !key || window.P4_HOSTED_CAMERA !== true) return null;
+    const heading = document.createElement('div'); heading.className = 'hosted-settings-heading';
+    const label = document.createElement('span'); label.className = 'label'; label.textContent = 'Camera settings';
+    const close = document.createElement('button'); close.id = 'hostedCameraSettingsClose'; close.className = 'btn'; close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', 'Close camera settings');
+    heading.append(label, close); pane.prepend(heading);
+    const previous = window.P4CameraPopups;
+    let press = null;
+    const isOpen = () => !pane.hidden && pane.isConnected !== false;
+    const closeSettings = (focus = false) => { if (isOpen()) { key.click(); if (focus) key.focus(); } };
+    const inside = (event) => { const path = event.composedPath?.() || []; return path.includes(pane) || path.includes(key) || pane.contains(event.target) || key.contains(event.target); };
+    const down = (event) => { press = isOpen() && !previous?.isOpen() && event.isPrimary !== false && event.button === 0 && !inside(event) ? event.pointerId : null; };
+    const up = (event) => { const id = press; press = null; if (id !== null && id === event.pointerId && event.isPrimary !== false && event.button === 0 && isOpen() && !previous?.isOpen() && !inside(event)) closeSettings(); };
+    const cancel = () => { press = null; };
+    const escape = (event) => { if (event.key === 'Escape' && isOpen() && !previous?.isOpen()) { event.preventDefault(); closeSettings(true); } };
+    close.onclick = () => closeSettings(true);
+    document.addEventListener('pointerdown', down, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', cancel, true); document.addEventListener('keydown', escape, true);
+    const observer = window.MutationObserver ? new window.MutationObserver(cancel) : null;
+    observer?.observe(pane, {attributes: true, attributeFilter: ['hidden']});
+    const combined = Object.freeze({isOpen: () => !!previous?.isOpen() || isOpen(), close: () => previous?.isOpen() ? previous.close() : closeSettings()});
+    window.P4CameraPopups = combined;
+    return {close: closeSettings, dispose() {
+      observer?.disconnect(); heading.remove();
+      document.removeEventListener('pointerdown', down, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cancel, true); document.removeEventListener('keydown', escape, true);
+      if (window.P4CameraPopups === combined) window.P4CameraPopups = previous;
+    }};
+  }
   function mount(document, window) {
     const panes = document.querySelector('.panes'), rail = document.querySelector('.rail');
     const bar = document.querySelector('.bar'), tabs = document.querySelector('.tabs');
@@ -7162,6 +7190,7 @@ if (cameraHosted) {
     }
     const root = document.documentElement;
     inheritTypography(document, window);
+    const settingsState = settingsPanel(document, window);
     document.title = 'Cameras · IR Tracker';
     root.classList.add('hosted-camera');
     try { root.classList.toggle('hosted-embedded', window.parent !== window && window.parent.location.origin === window.location.origin); } catch (_) {}
@@ -7173,13 +7202,15 @@ if (cameraHosted) {
       .hosted-camera .bar{order:-2;min-height:42px;padding:6px 12px;gap:8px;flex-wrap:wrap;--bar-height:42px;position:sticky;top:0;z-index:5}
       .hosted-camera .brand{font-size:16px;gap:7px}.hosted-camera .brand svg{width:18px;height:22px}
       .hosted-camera .tabs{position:static;display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:2px;padding:0;border:0;background:transparent}
-      .hosted-camera .tab{flex:0 0 auto;height:30px;padding:5px 9px;border:0;box-shadow:none;font:var(--type-nav,650 11px/1.45 var(--sans));font-stretch:var(--type-nav-width,80%);letter-spacing:0;text-transform:uppercase;background:transparent}
+      .hosted-camera .tab{flex:0 0 auto;height:30px;min-height:30px;padding:5px 9px;border:0;border-radius:0;box-shadow:none;font:var(--type-nav,650 11px/1.45 var(--sans));font-stretch:var(--type-nav-width,80%);letter-spacing:0;text-transform:uppercase;background:transparent}
+      .hosted-settings-heading{position:sticky;top:var(--hosted-header-height,42px);z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule);background:var(--body);scroll-margin-top:calc(var(--hosted-header-height,42px) + 8px)}
+      .hosted-settings-heading #hostedCameraSettingsClose{width:29px;min-height:29px;padding:0;border-radius:2px;font:var(--type-toolbar);font-size:20px;line-height:1;scroll-margin-top:calc(var(--hosted-header-height,42px) + 8px)}
       .hosted-camera .label{font:var(--type-heading,650 11.5px/1.3 var(--sans));font-stretch:var(--type-heading-width,80%);letter-spacing:.08em}
       .hosted-camera .ctl-h label{font:var(--type-label,400 13.5px/1.45 var(--sans))}
       .hosted-camera .switch .txt{font:var(--type-switch,400 13.5px/1.3 var(--sans))}
       .hosted-camera code,.hosted-camera .mono{font:var(--type-mono,500 11.5px var(--mono))}
       .hosted-camera .meter .v{font:var(--type-meter,500 11px/1.45 var(--mono))}
-      .hosted-camera .tab[aria-selected=true]{background:var(--inset);color:var(--sig);box-shadow:inset 0 -2px var(--sig)}
+      .hosted-camera .tab[aria-selected=true]{background:var(--inset);color:var(--sig-ink);box-shadow:inset 0 -2px var(--sig)}
       .hosted-camera .tab .dot{top:6px;width:5px;height:5px}
       .hosted-camera .bar .end{gap:8px;margin-left:auto}
       .hosted-camera .bar .end .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:29px;padding:4px 10px;border:1px solid var(--rule);border-radius:2px;background:var(--body);color:var(--text);font:var(--type-toolbar,600 11px/1.45 var(--sans));font-stretch:var(--type-key-width,88%);letter-spacing:.02em;box-shadow:inset 0 -2px 0 var(--key);transition:background-color .1s ease,transform .05s ease}
@@ -7206,6 +7237,7 @@ if (cameraHosted) {
       @media(min-width:1000px) and (min-height:420px){
         html.hosted-compact,html.hosted-compact body{height:100%;overflow:hidden}
         .hosted-compact .bar{flex:none;position:static}
+        .hosted-compact .hosted-settings-heading{top:0}
         .hosted-compact .deck{flex:1;min-height:0;height:auto!important;display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,34vw,440px)}
         .hosted-compact .stage{flex:1;padding:10px;gap:8px;min-height:0}.hosted-compact .stage .vbox{aspect-ratio:auto}
         .hosted-compact .rail{min-height:0;border-left:1px solid var(--rule);border-top:0}
@@ -7221,22 +7253,27 @@ if (cameraHosted) {
         .hosted-compact .nums{gap:9px;font-size:12px}.hosted-compact .nums b{font-size:12px;min-width:5ch}
         .hosted-compact .pose-line{font-size:11px}.hosted-compact .pose-line.live-line{flex:1;text-align:right}
       }
-      @media(max-width:600px){.hosted-camera .bar{gap:5px;padding:6px}.hosted-camera .bar .tabs{flex:1 0 100%}.hosted-camera .bar .end{width:100%;margin-left:0;justify-content:flex-end;flex-wrap:wrap}.hosted-camera .tab{padding:5px 7px}.hosted-camera .scope>.meters{gap:6px 14px}.hosted-camera #hostedCameraConnection.hosted-connected>p{flex-basis:100%}}
+      @media(max-width:600px){.hosted-camera .bar{gap:5px;padding:6px}.hosted-camera .bar .tabs{flex:1 0 100%}.hosted-camera .bar .end{width:100%;margin-left:0;justify-content:flex-end;flex-wrap:wrap}.hosted-camera .scope>.meters{gap:6px 14px}.hosted-camera #hostedCameraConnection.hosted-connected>p{flex-basis:100%}}
     `;
     document.head.append(style);
+    const measureHeader = () => root.style.setProperty('--hosted-header-height', Math.ceil(bar.getBoundingClientRect().height) + 'px');
+    const headerObserver = window.ResizeObserver ? new window.ResizeObserver(measureHeader) : null;
+    headerObserver?.observe(bar); window.addEventListener('resize', measureHeader, {passive: true});
     const media = window.matchMedia('(min-width:1000px) and (min-height:420px)');
-    const layout = () => root.classList.toggle('hosted-compact', media.matches);
+    const layout = () => { root.classList.toggle('hosted-compact', media.matches); measureHeader(); };
     media.addEventListener('change', layout); layout();
     return {layout, dispose() {
       media.removeEventListener('change', layout);
+      headerObserver?.disconnect(); window.removeEventListener('resize', measureHeader); root.style.removeProperty('--hosted-header-height');
       tabSlot.after(tabs); tabSlot.remove(); meterSlot.after(meters); meterSlot.remove();
       workspaceActions.forEach(action => action.remove());
       actionStates.forEach(state => state.dispose());
+      settingsState?.dispose();
       if (originalIcon && settings?.querySelector('svg')) settings.querySelector('svg').outerHTML = originalIcon;
       style.remove(); root.classList.remove('hosted-camera', 'hosted-compact', 'hosted-embedded');
     }};
   }
-  return {mount, inheritTypography, headerIcon, replayState};
+  return {mount, inheritTypography, headerIcon, replayState, settingsPanel};
 });
 </script>
 </body>
