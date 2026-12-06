@@ -1,0 +1,61 @@
+/* Central-site layout: choose a task instead of scrolling a wall of modules. */
+body.central-nrf{height:100vh;height:100dvh}
+body.central-nrf,:host(.central-nrf){position:relative;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+:host(.central-nrf){height:100%}
+:is([data-central-nrf],:host([data-central-nrf])) header{flex:none;min-height:42px;padding:6px 12px;gap:8px;position:static}
+:is([data-central-nrf],:host([data-central-nrf])) header h1{font-size:16px}:is([data-central-nrf],:host([data-central-nrf])) header .logo{width:18px;height:22px}
+:is([data-central-nrf],:host([data-central-nrf])) header button{min-height:29px;padding:4px 10px;font-size:11px}
+:is([data-central-nrf],:host([data-central-nrf])) #whats-new-key{font-size:10px;padding-inline:8px}
+.central-nrf-tabs{display:flex;gap:2px;flex:1;min-width:0;padding:0;border:0;background:transparent}
+.central-nrf-tabs button{border:0;box-shadow:none;background:transparent;color:var(--muted);font-size:11px;min-height:30px;padding:5px 9px;white-space:nowrap}
+.central-nrf-tabs button[aria-selected=true]{background:var(--inset);color:var(--signal-ink);box-shadow:inset 0 -2px var(--signal)}
+:is([data-central-nrf],:host([data-central-nrf])) main{flex:1;min-height:0;width:calc(100% - 20px);margin:10px auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:1px;overflow:hidden}
+:is([data-central-nrf],:host([data-central-nrf])) main .top-row{display:contents}
+:is([data-central-nrf],:host([data-central-nrf])) main section{grid-column:auto;min-width:0;min-height:0;max-height:none;padding:12px;overflow:auto}
+:is([data-central-nrf],:host([data-central-nrf])) main:not(.replay) section h2::before{display:none}
+:is([data-central-nrf],:host([data-central-nrf])) main:not(.replay) h2{margin-bottom:10px;font-size:11px}
+:is([data-central-nrf],:host([data-central-nrf])) main .seam{display:none!important}
+:is([data-central-nrf],:host([data-central-nrf])) main:not(.replay) .boards-section{min-width:0;max-height:none}
+:is([data-central-nrf],:host([data-central-nrf])) .recording-section .haptics{margin-top:16px}
+:is([data-central-nrf],:host([data-central-nrf])) .recording-section .row{gap:8px 14px}
+:is([data-central-nrf][data-central-nrf-view=live],:host([data-central-nrf][data-central-nrf-view=live])) main{grid-template-columns:minmax(240px,1fr) minmax(0,2fr)}
+:is([data-central-nrf],:host([data-central-nrf])) .orientation-section .plot.pose{flex:1 1 0;min-height:0}
+:is([data-central-nrf],:host([data-central-nrf])) .motion-section .plot.trace{flex:1 1 0;height:auto;min-height:40px}
+:is([data-central-nrf],:host([data-central-nrf])) .mic-section{max-width:none}
+:is([data-central-nrf],:host([data-central-nrf])) .mic-section .plot.wave{flex:1 1 0;height:auto;min-height:40px}
+:is([data-central-nrf],:host([data-central-nrf])) .mic-section .plot-head + .plot + .plot-head{margin-top:8px}
+:is([data-central-nrf],:host([data-central-nrf])) .mic-section .transcript{max-height:70px;flex:none}
+:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 24px;align-content:start;margin:0;padding:0;border:0}
+:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#device-health,:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#export-diagnostics{grid-column:1/-1;justify-self:start}
+:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#hardware-profile{grid-column:1}
+:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>details{grid-column:2;grid-row:3}
+:is([data-central-nrf],:host([data-central-nrf])) .drawer{position:absolute;overflow:hidden;width:min(520px,100vw)}
+.central-settings-choice{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:var(--panel);font-size:11px}
+.central-settings-choice select{width:65%;min-height:31px;font-size:11px}
+:is([data-central-nrf],:host([data-central-nrf])) .drawer>section{min-height:0;max-height:100%;overflow:auto;flex:1 1 auto;padding:14px}
+:is([data-central-nrf],:host([data-central-nrf])) main.replay{grid-template-rows:auto minmax(0,1fr)}
+:is([data-central-nrf],:host([data-central-nrf])) .replay-session{max-height:40%;overflow:auto}
+:is([data-central-nrf],:host([data-central-nrf])) .replay-signals{min-height:0}
+:is([data-central-nrf],:host([data-central-nrf])) .replay-lanes{flex:1;min-height:0;overflow:auto}
+:is([data-central-nrf],:host([data-central-nrf])) .replay-lanes .lane{min-height:96px;flex:1;display:flex;flex-direction:column}
+:is([data-central-nrf],:host([data-central-nrf])) .replay-lanes .lane .plot.trace{height:auto;min-height:60px;flex:1}
+:is([data-central-nrf],:host([data-central-nrf])) .plot.axis,:is([data-central-nrf],:host([data-central-nrf])) .plot.overview{flex:none}
+
+:is([data-central-workspace],:host([data-central-workspace])) header .title,:is([data-central-workspace],:host([data-central-workspace])) header #theme{display:none}
+
+/* The central Updates tab owns firmware work. Keep the same live controls,
+   selected files and jobs while their host moves between workspace panels. */
+.nrf-body.central-firmware,.central-firmware{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.central-firmware>:not(#fw-dialog){display:none!important}
+.central-firmware>#fw-dialog[open]{display:flex;position:static;inset:auto;margin:0;width:100%;max-width:none;height:100%;max-height:none;min-height:0;flex-direction:column;border:0;border-radius:0;box-shadow:none;outline:none;background:var(--panel)}
+.central-firmware #fw-close{display:none}
+.central-firmware .dialog-head{flex:none;padding:10px 12px}.central-firmware .dialog-head h2{font-size:13px}
+.central-firmware .dialog-body{flex:1;min-height:0;overflow:auto;padding:12px}
+.central-firmware .fw-route{margin-bottom:12px}
+.central-firmware[data-controller-target=known] .fw-route{display:none}
+.central-firmware .drop{padding:18px 12px;min-height:110px}
+.central-firmware .drop>.muted.num{display:none}
+.central-firmware #central-fw-connect{margin-bottom:10px}
+.central-firmware .hint{font-size:10px;line-height:1.55}
+.central-firmware .fw-targets{max-height:160px;overflow:auto}
+@media(min-width:1000px){.central-firmware #fw-bluetooth,.central-firmware #fw-usb{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px 18px;align-items:start}.central-firmware .drop{grid-column:1;grid-row:2/5}.central-firmware #central-fw-connect{grid-column:1;grid-row:1;justify-self:start;margin:0}.central-firmware #fw-image,.central-firmware #usb-bootloader,.central-firmware #usb-firmware{margin:0}.central-firmware .fw-targets{margin:0}.central-firmware .row,.central-firmware .hint,.central-firmware #fw-empty,.central-firmware #usb-key,.central-firmware #usb-repair{grid-column:2}.central-firmware #usb-drop{grid-row:1/5}.central-firmware #usb-bar{grid-column:2}.central-firmware #fw-bluetooth>.hint{grid-row:5}.central-firmware #fw-bluetooth>.row{margin-top:0!important}}
