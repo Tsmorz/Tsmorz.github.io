@@ -72,6 +72,7 @@
     controller()?.openSpeech?.();
   }
   function speechDevices() { return controller()?.speechDevices?.() || []; }
+  function audioSource(key) { return controller()?.audioSource?.(key) || null; }
   async function startSpeech(key) { return await controller()?.startSpeech?.(key) || false; }
   async function startRelayedSpeech(source) { return await controller()?.startRelayedSpeech?.(source) || false; }
   async function startComputerSpeech(source) { return await controller()?.startComputerSpeech?.(source) || false; }
@@ -99,5 +100,5 @@
     update();
   }
   if (root.document) initialize();
-  return {mount, showUpdates, showControllers, openSpeech, speechDevices, startSpeech, startRelayedSpeech, startComputerSpeech, stopSpeech, speechState, devices, health, refreshDevices, selectDevice, setTheme, setActive, canonicalizeAssets, get root() { return shadow; }};
+  return {mount, showUpdates, showControllers, openSpeech, speechDevices, audioSource, startSpeech, startRelayedSpeech, startComputerSpeech, stopSpeech, speechState, devices, health, refreshDevices, selectDevice, setTheme, setActive, canonicalizeAssets, get root() { return shadow; }};
 });

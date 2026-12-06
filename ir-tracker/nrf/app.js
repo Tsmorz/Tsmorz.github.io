@@ -1381,7 +1381,7 @@ function askForPairing(wanted) {
 }
 
 function showTappedBoard() {
-  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Add board";
+  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Connect board";
   if (tappedBoard) setStatus(`Opened from board ${tappedBoard}'s tag: press Connect ${tappedBoard}`);
 }
 
@@ -1450,9 +1450,9 @@ async function addBoard() {
       const unpaired = error.name === "SecurityError" || /authenticat|pair|insufficient|unknown reason/i.test(error.message);
       if (!transient || Date.now() + RECONNECT_PAUSE_MS >= deadline) {
         setStatus(saved
-          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Add board again and wait a moment before picking it`
-          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), Add board, and enter the code from its USB console`
-          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then Add board`
+          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Choose Connect board again and wait a moment before picking it`
+          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), choose Connect board, and enter the code from its USB console`
+          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then choose Connect board`
             : `Couldn't connect to ${device.name}: ${error.message}`, { bad: true });
         return;
       }
@@ -1646,7 +1646,7 @@ async function keepConnected(device, name, { asleep = false } = {}) {
       const slow = Date.now() >= slowFrom;
       if (!toldToAdd && Date.now() >= forgottenAt) {
         toldToAdd = true;
-        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then Add board`, { bad: true });
+        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then choose Connect board`, { bad: true });
       }
       if (slow && !warned) {
         warned = true;
@@ -3337,7 +3337,7 @@ $("latency-copy").addEventListener("click", async () => {
 // (replay-view.js). Boards stay connected and recordings carry on underneath.
 initReplay({ getColors: () => colors });
 initCalibrate({ getBoard: () => selected, drawPose, drawBoardPicture, setStatus });
-initSpeech({ getBoard: () => selected, isRecording: () => recorder.active,
+initSpeech({ getBoard: () => selected, isRecording: () => recorder.active || !!window.P4AudioSources?.locked,
   getTranscriptIntent: window.P4_CENTRAL_WORKSPACE ? () => window.P4VoiceWorkspace?.transcriptIntent?.() : undefined,
   onTranscript: window.P4_CENTRAL_WORKSPACE ? (detail) => window.dispatchEvent(new CustomEvent("p4-transcript", {detail})) : undefined });
 initActuators({ getBoard: () => selected });
@@ -3437,6 +3437,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
       const source = this.speechDevices().find((device) => device.key === key);
       return source?.available ? await startSpeech(boards.get(key)) : false;
     },
+    audioSource(key) { return this.speechDevices().some((device) => device.key === key && device.available) ? boards.get(key) || null : null; },
     async startRelayedSpeech(source) {
       if (recorder.active || usbFlashing || flashBusy.upload || !source?.key?.startsWith("camera:") || !source.connected || !source.canStreamAudio ||
           typeof source.startAudioStream !== "function" || typeof source.stopAudioStream !== "function") return false;

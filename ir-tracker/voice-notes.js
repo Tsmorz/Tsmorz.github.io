@@ -46,9 +46,10 @@
     }
   }
   function transcript(value) {
-    if (!value || value.engine !== 'whisper' || !['controller', 'computer'].includes(value.source?.kind) || typeof value.text !== 'string' || !value.text.trim() || value.text.length > MAX_TRANSCRIPT || !Number.isSafeInteger(value.lostSamples) || value.lostSamples < 0) return null;
+    if (!value || value.engine !== 'whisper' || !['controller', 'computer', 'camera'].includes(value.source?.kind) || typeof value.text !== 'string' || !value.text.trim() || value.text.length > MAX_TRANSCRIPT || !Number.isSafeInteger(value.lostSamples) || value.lostSamples < 0) return null;
     const computer = value.source.kind === 'computer';
     if (computer && (value.source.key !== 'computer:default' || value.source.boardId)) return null;
+    if (value.source.kind === 'camera') { const found = /^camera:([0-9a-f]{12}):native$/.exec(value.source.key || ''); if (!found || found[1] !== value.source.boardId) return null; }
     const id = typeof value.id === 'string' ? value.id : Number.isSafeInteger(value.id) && value.id >= 0 ? String(value.id) : '';
     const sourceId = typeof value.source.key === 'string' && value.source.key || typeof value.source.boardId === 'string' && value.source.boardId;
     if (!id || id.length > 128 || !sourceId || sourceId.length > 128) return null;

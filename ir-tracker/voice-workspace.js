@@ -23,7 +23,8 @@
   }
   function send(command, source) { window.dispatchEvent(new CustomEvent('p4-voice-command', {detail: {command, source}})); }
   const input = new api.ControllerTranscripts({notes, onCommand: (command, take) => send(command, {kind: take.sourceKind, name: take.name})});
-  const computer = window.P4ComputerAudio ? new window.P4ComputerAudio.Source() : null;
+  const sharedAudio = window.P4AudioSources;
+  const computer = sharedAudio?.computer || (window.P4ComputerAudio ? new window.P4ComputerAudio.Source() : null);
   const devices = new api.SpeechDeviceChoice({fallbackKey: window.P4ComputerAudio?.KEY});
   let speechMount = null, speechReady = false, speechError = '', speechBusy = false, speechAction = '', speechActionEpoch = 0, speechTimer = null, devicesSignature = '';
   const speech = () => window.P4NrfWorkspace;
@@ -34,9 +35,10 @@
     for (const id of ['voiceNotesTab', 'voiceCommandsTab']) $(id).disabled = modeLocked(state);
     if (!dialog.open || $('voiceSource').value !== 'controller') return;
     const taking = !!(state.listening || state.starting || state.stopping), working = !!state.transcribing || ['loading', 'transcribing'].includes(state.phase);
-    const available = speechReady ? [...(speech()?.speechDevices?.() || []), ...(window.P4CameraAudioWorkspace?.devices?.() || []), ...(computer ? [computer.device({busy: taking || working})] : [])] : [];
+    const available = speechReady ? sharedAudio ? sharedAudio.devices().filter((device) => device.key !== 'none') : [...(speech()?.speechDevices?.() || []), ...(window.P4CameraAudioWorkspace?.devices?.() || []), ...(computer ? [computer.device({busy: taking || working})] : [])] : [];
     if (speechReady) void window.P4CameraAudioWorkspace?.refresh?.();
     devices.update(available);
+    if (sharedAudio) devices.selected = sharedAudio.selected();
     if (!taking && !working && state.errorBoardKey && state.errorBoardKey !== devices.selected) state = {...state, message: '', error: null};
     const signature = JSON.stringify(devices.devices);
     if (signature !== devicesSignature) {
@@ -45,10 +47,10 @@
       for (const device of devices.devices) { const option = new Option(device.name + (device.available ? '' : ` · ${device.reason || 'busy'}`), device.key); option.disabled = !device.available; picker.add(option); }
     }
     $('voiceControllerDevice').value = devices.selected;
-    $('voiceControllerDevice').disabled = speechBusy || taking;
+    $('voiceControllerDevice').disabled = speechBusy || taking || !!sharedAudio?.locked;
     $('voiceTalk').textContent = state.stopping ? 'Stopping…' : taking ? 'Stop' : state.phase === 'loading' ? 'Loading Whisper…' : working ? 'Transcribing…' : 'Talk';
     $('voiceTalk').setAttribute('aria-pressed', String(taking));
-    $('voiceTalk').disabled = taking ? state.stopping || speechAction === 'stopping' : speechBusy || !speechReady || !devices.devices.some((device) => device.key === devices.selected && device.available) || working;
+    $('voiceTalk').disabled = taking ? state.stopping || speechAction === 'stopping' : speechBusy || !!sharedAudio?.locked || !speechReady || !devices.devices.some((device) => device.key === devices.selected && device.available) || working;
     const unavailable = available.find((device) => device.available !== true)?.reason;
     const computerReady = speechReady && devices.selected === computer?.key && !taking && !working && !state.error;
     $('voiceSpeechStatus').textContent = speechError || (computerReady ? 'Press Talk, speak, then Stop. The first take downloads Whisper.' : state.message) || (!speechReady ? 'Loading speech controls…' : !devices.devices.some((device) => device.available) ? unavailable || 'Connect a microphone to dictate.' : !devices.selected ? 'Choose a microphone to dictate through.' : 'Press Talk, speak, then Stop. The first take downloads Whisper.');
@@ -114,7 +116,8 @@
   function closeVoice() { clearTimeout(speechTimer); stopCapture(); if (dialog.open) dialog.close(); }
   $('voiceSource').addEventListener('change', () => { const controller = $('voiceSource').value === 'controller'; $('voiceControllerInput').hidden = !controller; $('voiceReceive').checked = false; speechError = ''; enabled(); clearTimeout(speechTimer); if (controller) void openSpeechInput(); else { stopCapture(); pollSpeech(); } });
   $('voiceReceive').addEventListener('change', enabled);
-  $('voiceControllerDevice').addEventListener('change', () => { devices.choose($('voiceControllerDevice').value); speechError = ''; pollSpeech(); });
+  $('voiceControllerDevice').addEventListener('change', () => { if (sharedAudio) sharedAudio.choose($('voiceControllerDevice').value); else devices.choose($('voiceControllerDevice').value); speechError = ''; pollSpeech(); });
+  window.addEventListener('p4-audio-selectionchange', () => { if (dialog.open) pollSpeech(); });
   $('voiceTalk').addEventListener('click', async () => {
     const state = speech()?.speechState?.() || {}, stopping = !!(state.listening || state.starting || state.stopping), wasEnabled = input.enabled;
     if (speechAction === 'stopping' || speechBusy && !stopping) return;
@@ -163,6 +166,6 @@
   dialog.addEventListener('cancel', () => { clearTimeout(speechTimer); stopCapture(); });
   dialog.addEventListener('close', () => { if (!dialog.open) { clearTimeout(speechTimer); stopCapture(); } });
   window.addEventListener('pagehide', () => { input.setEnabled(false); clearTimeout(speechTimer); stopCapture(); void computer?.stopAudioStream(); });
-  window.P4VoiceWorkspace = {open, notes: () => notes.text, transcriptIntent: () => ({mode: input.mode, enabled: input.enabled})};
+  window.P4VoiceWorkspace = {open, notes: () => notes.text, audioBusy: () => modeLocked(), transcriptIntent: () => ({mode: input.mode, enabled: input.enabled})};
   renderNotes();
 })();

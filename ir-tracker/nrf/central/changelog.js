@@ -9,6 +9,18 @@ import {document, window} from './central-context.js';
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-camera-recording-and-audio",
+    date: "2026-12-06",
+    title: "Camera recordings, replay and shared microphones",
+    items: [
+      "Camera has Record and Replay beside Settings. Save up to 30 seconds of video, tracking and selected audio in this browser, or export a take to import later.",
+      "Audio in the workspace header selects the same microphone for Camera recordings and Voice & notes: this computer, either connected controller, or a supported P4 camera's own microphone. Camera microphone capture needs updated camera firmware.",
+      "Updated camera firmware reports the filter's full covariance and position and rotation uncertainty for each pose. Recordings retain their timestamped history for every reported object; unavailable confidence stays unavailable in replay.",
+      "Connect board stays at the right of the Camera and Controllers headers. Camera firmware updates live in Updates.",
+      "Popup windows use plain borders and a subtle backdrop, without glowing shadows or background blur.",
+    ],
+  },
+  {
     id: "2026-12-06-workspace-previews-health-and-news",
     date: "2026-12-06",
     title: "Camera views and a clearer workspace",

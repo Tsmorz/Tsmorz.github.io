@@ -277,19 +277,23 @@
     const selected = () => choices.find((value) => value.id === picker.value);
     function paint() {
       const found = !!session.identity, expanded = form.classList.contains('connection-open'), asking = form.classList.contains('unlock-open');
-      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || found && !expanded;
-      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || found && !expanded;
+      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || !expanded;
+      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || !expanded;
       form.querySelector('#hostedCameraPasswordField').hidden = !asking;
       input.required = asking; input.disabled = working;
       host.disabled = working || found || !!selected(); picker.disabled = working || found;
-      button.hidden = found && !asking; button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect camera';
+      button.hidden = !asking && (found || !expanded); button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect board';
       unlock.hidden = !found || !!session.secret || asking;
-      disconnect.disabled = working || !found;
+      disconnect.disabled = working || !found; disconnect.hidden = !found;
+      connection.disabled = working;
       form.classList.toggle('hosted-connected', found); layout();
     }
-    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'hostedCameraConnectionToggle'; connection.className = 'btn'; connection.textContent = 'Connection'; connection.hidden = true;
-    connection.setAttribute('aria-expanded', 'false'); form.append(connection);
-    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint(); };
+    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'cameraConnectBoard'; connection.className = 'btn primary'; connection.textContent = 'Connect board';
+    connection.setAttribute('aria-expanded', 'false'); connection.setAttribute('aria-controls', form.id); (document.querySelector('.bar .end') || form).append(connection);
+    connection.onclick = () => {
+      const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint();
+      if (open && !session.identity) (choices.length ? picker : host).focus();
+    };
     unlock.onclick = () => { form.classList.add('unlock-open'); paint(); input.focus(); };
     host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
     async function connect() {
@@ -465,7 +469,7 @@ input[type=file]:focus-visible + .btn { outline: 2px solid var(--sig); outline-o
 .info::before { content: "i"; width: 14px; height: 14px; border: 1.3px solid currentColor; border-radius: 50%; font: 700 10px/11.5px var(--sans); text-align: center; text-transform: none; letter-spacing: 0; }
 .info:hover, .info[aria-expanded=true] { color: var(--sig-ink); }
 .info-pop { position: fixed; z-index: 20; width: min(340px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--rule); border-radius: 3px;
-            background: var(--body); color: var(--text-2); font-size: 12.5px; line-height: 1.5; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
+            background: var(--body); color: var(--text-2); font-size: 12.5px; line-height: 1.5; box-shadow: none; }
 .info-pop p { margin: 0; }
 .info-pop p + p { margin-top: 8px; }
 .info-pop b { color: var(--text); }
@@ -3424,6 +3428,7 @@ function onBlobs(f) {
   lastMsg = performance.now();
   msgCount++;
   st.blobs = f;
+  if (cameraHosted) st.blobEpoch = TrackerCamera.session.epoch;
   st.picture = f.picture || 0;
   // Follow the blobs from frame to frame (a picture flipped or resized
   // starts afresh: the old places mean nothing there)
@@ -3440,6 +3445,7 @@ function onBlobs(f) {
   st.peak = pk;
   redraw();
   if (lastMsg - uiT > 100) { uiT = lastMsg; blobUI(f); } // the text 10× a second is plenty
+  if (cameraHosted) document.dispatchEvent(new CustomEvent('p4-camera-tracking', {detail: {kind: 'blobs', frame: f}}));
 }
 const dropHold = makeDropHold();
 function blobUI(f) {
@@ -3486,6 +3492,8 @@ function ypr([w, x, y, z]) {
 let poseT = 0, guide = null;
 function onPose(p) {
   st.pose = p;
+  if (cameraHosted) st.poseEpoch = TrackerCamera.session.epoch;
+  if (cameraHosted) document.dispatchEvent(new CustomEvent('p4-camera-tracking', {detail: {kind: 'pose', frame: p}}));
   redraw();
   const now = performance.now();
   if (now - poseT < 100) return;
@@ -3542,6 +3550,10 @@ function poseInfo(p) {
       ['Quaternion', p.quat.map((v) => v.toFixed(4)).join(' ')],
       ['LEDs used', `${p.leds} of ${p.visible} in view`], ['Fit error', `${p.rms_px.toFixed(3)} px`]);
   } else rows.push(['State', p.state]);
+  const confidence = p.confidence, spread = (values, unit) => values.map((value) => value.toFixed(3)).join(', ') + ' ' + unit;
+  if (confidence?.valid && Array.isArray(confidence.position_std_mm) && confidence.position_std_mm.length === 3 && confidence.position_std_mm.every(Number.isFinite) && Array.isArray(confidence.orientation_std_deg) && confidence.orientation_std_deg.length === 3 && confidence.orientation_std_deg.every(Number.isFinite)) {
+    rows.push(['Position uncertainty (1σ)', spread(confidence.position_std_mm, 'mm')], ['Rotation uncertainty (1σ)', spread(confidence.orientation_std_deg, '°')]);
+  } else rows.push(['Filter confidence', confidence ? 'unavailable for this pose' : 'not reported by this firmware']);
   rows.push(['Layout', p.model ? `${p.model} LEDs${p.size_assumed ? ', size assumed' : ''}` : 'none'], ['Lens', p.lens ? 'measured' : 'not yet'],
     ['Tracking time', `${(p.track_us / 1000).toFixed(2)} ms, slowest ${(p.track_max_us / 1000).toFixed(1)} ms`]);
   if (p.search_ms) rows.push(['Last search step', `${p.search_ms} ms`]);
@@ -7006,6 +7018,7 @@ let tagCalibrationUI = TagCalibration.mount({api, canEdit: () => st.canEdit, mat
 const camerasUI = CameraRelationships.mount({api, canEdit: () => st.canEdit, motion: () => st.status?.imu});
 function resetHostedCameraState() {
   clearTimeout(focusTimer); focusTimer = 0; st.focusing = false;
+  st.blobs = st.pose = null; st.blobEpoch = st.poseEpoch = null;
   imuDisconnect();
   tagCalibrationUI?.dispose(); tagCalibrationUI = null;
 }
@@ -7046,7 +7059,28 @@ if (cameraHosted) {
     resetHostedCameraState();
     clearTimeout(picTimer); clearTimeout(picWait); img.removeAttribute('src'); view.classList.remove('has-picture');
   }});
-  $('#otaGo').textContent = 'Open Updates';
+  // The standalone device keeps its updater; the workspace owns updates in one tab.
+  $('#otaFile').closest('.group').hidden = true;
+  $('#settingsKey').title = 'WiFi and board settings';
+  window.P4CameraCapture = Object.freeze({
+    snapshot() {
+      const session = TrackerCamera.session, current = session.identity, age = Date.now() - session.freshAt;
+      const connected = !!(current && current.device_id === session.ownerId && session.secret && age >= 0 && age < 10000 && (!session.accessLease || session.accessLease.valid()));
+      return {camera: current ? {id: current.device_id, name: current.name || 'Camera'} : null,
+        epoch: session.epoch, connected, blobs: st.blobEpoch === session.epoch ? st.blobs : null,
+        pose: st.poseEpoch === session.epoch ? st.pose : null, viewTurns: st.viewTurns, mirrorView: st.mirrorView};
+    },
+    async poses({signal} = {}) {
+      const session = TrackerCamera.session, epoch = session.epoch, camera = session.identity?.device_id;
+      if (!this.snapshot().connected) throw new Error('Connect and unlock a camera to record tracking.');
+      const response = await session.request('/poses', {signal});
+      if (!response.ok) throw new Error('The camera could not provide object tracking.');
+      const frame = await response.json();
+      if (signal?.aborted || epoch !== session.epoch || camera !== session.identity?.device_id || !this.snapshot().connected) throw new Error('The camera connection changed while reading tracking.');
+      return frame;
+    },
+    image: () => img,
+  });
 } else void startCameraDashboard();
 </script>
 <script id="hosted-layout">
@@ -7064,6 +7098,13 @@ if (cameraHosted) {
     const tabSlot = document.createComment('camera control tabs'), meterSlot = document.createComment('camera readouts');
     tabs.before(tabSlot); meters.before(meterSlot);
     bar.prepend(tabs); scope.prepend(meters);
+    const actions = document.querySelector('.bar .end'), workspaceActions = [];
+    for (const [mode, label] of [['replay', 'Replay'], ['record', 'Record']]) {
+      const action = document.createElement('button'); action.type = 'button'; action.className = 'btn camera-workspace-action';
+      action.id = mode === 'record' ? 'cameraRecord' : 'cameraReplay'; action.textContent = label;
+      action.onclick = () => window.parent.P4CameraRecorder?.open(mode);
+      actions?.insertBefore(action, document.querySelector('#cameraConnectBoard')); workspaceActions.push(action);
+    }
     const root = document.documentElement;
     root.classList.add('hosted-camera');
     try { root.classList.toggle('hosted-embedded', window.parent !== window && window.parent.location.origin === window.location.origin); } catch (_) {}
@@ -7077,6 +7118,8 @@ if (cameraHosted) {
       .hosted-camera .tab[aria-selected=true]{background:var(--inset);color:var(--sig);box-shadow:inset 0 -2px var(--sig)}
       .hosted-camera .tab .dot{top:6px;width:5px;height:5px}
       .hosted-camera .bar .end{gap:8px;margin-left:auto}.hosted-camera .settings-key{min-height:29px;padding:4px 10px;font-size:11px}
+      .hosted-camera .bar .end .btn{min-height:30px;padding:4px 9px;font-size:11px}
+      .hosted-camera #cameraRecord.recording{background:var(--red);border-color:var(--red);color:var(--body)}
       .hosted-camera .scope>.meters{display:flex;flex:none;order:-1;flex-wrap:wrap;gap:8px 18px;min-height:42px;padding:8px 12px;border-bottom:1px solid var(--rule);background:var(--body)}
       .hosted-camera .meter .k{font-size:8px}.hosted-camera .meter .v{font-size:11px}
       .hosted-camera #hostedCameraConnection{order:-1;padding:8px 12px;gap:8px;flex:none;align-items:center}
@@ -7086,6 +7129,7 @@ if (cameraHosted) {
       .hosted-camera #hostedCameraConnection label{font-size:11px}.hosted-camera #hostedCameraConnection input{min-height:31px;font-size:12px}
       .hosted-camera .btn{border-radius:3px}.hosted-camera #signin,.hosted-camera #signBtn{display:none!important}
       .hosted-embedded .bar .brand,.hosted-embedded .bar .appearance,.hosted-embedded .bar .live{display:none}
+      .hosted-camera:not(.hosted-embedded) .camera-workspace-action{display:none}
       @media(min-width:1000px) and (min-height:420px){
         html.hosted-compact,html.hosted-compact body{height:100%;overflow:hidden}
         .hosted-compact .bar{flex:none;position:static}
@@ -7103,7 +7147,7 @@ if (cameraHosted) {
         .hosted-compact .nums{gap:9px;font-size:12px}.hosted-compact .nums b{font-size:12px;min-width:5ch}
         .hosted-compact .pose-line{font-size:11px}.hosted-compact .pose-line.live-line{flex:1;text-align:right}
       }
-      @media(max-width:600px){.hosted-camera .bar{gap:5px;padding:6px}.hosted-camera .tab{padding:5px 7px}.hosted-camera .scope>.meters{gap:6px 14px}.hosted-camera #hostedCameraConnection.hosted-connected>p{flex-basis:100%}}
+      @media(max-width:600px){.hosted-camera .bar{gap:5px;padding:6px}.hosted-camera .bar .tabs{flex:1 0 100%}.hosted-camera .bar .end{width:100%;margin-left:0;justify-content:flex-end;flex-wrap:wrap}.hosted-camera .tab{padding:5px 7px}.hosted-camera .scope>.meters{gap:6px 14px}.hosted-camera #hostedCameraConnection.hosted-connected>p{flex-basis:100%}}
     `;
     document.head.append(style);
     const media = window.matchMedia('(min-width:1000px) and (min-height:420px)');
@@ -7112,6 +7156,7 @@ if (cameraHosted) {
     return {layout, dispose() {
       media.removeEventListener('change', layout);
       tabSlot.after(tabs); tabSlot.remove(); meterSlot.after(meters); meterSlot.remove();
+      workspaceActions.forEach(action => action.remove());
       style.remove(); root.classList.remove('hosted-camera', 'hosted-compact', 'hosted-embedded');
     }};
   }

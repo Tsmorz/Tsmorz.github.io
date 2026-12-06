@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="voice.css">
   <link rel="stylesheet" href="controller-health.css">
   <link rel="stylesheet" href="workspace-news.css">
+  <link rel="stylesheet" href="camera-recorder.css">
   <script src="theme.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="webcams.js"></script>
@@ -42,8 +43,11 @@
   <script defer src="camera-audio-workspace.js"></script>
   <script defer src="voice-notes.js"></script>
   <script defer src="computer-audio.js"></script>
+  <script defer src="audio-sources.js"></script>
   <script defer src="voice-workspace.js"></script>
   <script defer src="workspace-news.js"></script>
+  <script defer src="camera-recording.js"></script>
+  <script defer src="camera-recorder.js"></script>
 </head>
 <body class="dashboard-page">
   <header class="topbar">
@@ -54,7 +58,7 @@
       <button type="button" class="workspace-tab" id="nrfTab" role="tab" aria-selected="false" aria-controls="nrfPanel" tabindex="-1">Controllers</button>
       <button type="button" class="workspace-tab" id="updatesTab" role="tab" aria-selected="false" aria-controls="updatesPanel" tabindex="-1">Updates</button>
     </nav>
-    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet" id="whats-new-key" popovertarget="whats-new">What's new</button><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
+    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet" id="whats-new-key" popovertarget="whats-new">What's new</button><button type="button" class="button quiet" id="workspaceAudioOpen">Audio</button><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
   </header>
   <main>
     <section id="workspacePanel" role="tabpanel" aria-labelledby="workspaceTab">

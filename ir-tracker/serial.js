@@ -128,16 +128,16 @@
       this.changed = changed; this.now = now; this.pollMs = pollMs;
       this.transport = transport || new Transport();
       this.transport.onDisconnect = (error) => this.lost(error);
-      this.state = {phase: 'disconnected', identity: null, authenticated: false, authRequired: true, capabilities: [], status: null, settings: null, objects: [], poses: [], tags: {}, seenAt: 0, message: '', busy: false, priority: false};
-      this.epoch = 0; this.pollTimer = null; this.heartbeatTimer = null; this.expectedId = ''; this.loopRunning = false; this.nextObjects = 0; this.tagIndex = 0; this.updating = false; this.audioStreaming = false;
+      this.state = {phase: 'disconnected', identity: null, authenticated: false, authRequired: true, capabilities: [], status: null, settings: null, microphone: null, objects: [], poses: [], tags: {}, seenAt: 0, message: '', busy: false, priority: false};
+      this.epoch = 0; this.pollTimer = null; this.heartbeatTimer = null; this.expectedId = ''; this.loopRunning = false; this.nextObjects = 0; this.nextMicrophone = 0; this.tagIndex = 0; this.updating = false; this.audioStreaming = false;
     }
     emit() { this.changed(this.state); }
     canEdit() { return this.transport.connected && this.state.phase === 'connected' && this.state.authenticated && !!this.state.status && this.now() - this.state.seenAt < 6000 && !this.state.busy; }
     supported(op) { return this.state.capabilities.includes(op); }
     revoke(message) {
       credentials.delete(this);
-      clearTimeout(this.heartbeatTimer); this.heartbeatTimer = null; this.nextObjects = 0; this.tagIndex = 0;
-      Object.assign(this.state, {authenticated: false, priority: false, settings: null, objects: [], poses: [], tags: {}, message}); this.emit();
+      clearTimeout(this.heartbeatTimer); this.heartbeatTimer = null; this.nextObjects = 0; this.nextMicrophone = 0; this.tagIndex = 0;
+      Object.assign(this.state, {authenticated: false, priority: false, settings: null, microphone: null, objects: [], poses: [], tags: {}, message}); this.emit();
     }
     async command(op, args = {}, options) {
       const epoch = this.epoch;
@@ -161,6 +161,7 @@
     }
     async connect(port, expectedId = '') {
       credentials.delete(this);
+      this.state.microphone = null; this.nextMicrophone = 0;
       const epoch = ++this.epoch; this.expectedId = expectedId; this.state.phase = 'connecting'; this.state.message = 'Checking camera identity…'; this.emit();
       try {
         await this.transport.open(port);
@@ -177,7 +178,7 @@
       credentials.delete(this);
       this.audioStreaming = false;
       ++this.epoch; clearTimeout(this.pollTimer); clearTimeout(this.heartbeatTimer); this.pollTimer = this.heartbeatTimer = null;
-      Object.assign(this.state, {phase: 'disconnected', authenticated: false, priority: false, busy: false, status: null, settings: null, objects: [], poses: [], tags: {}, seenAt: 0, message: error?.message || 'Disconnected. WiFi returns when the camera’s session expires.'}); this.emit();
+      Object.assign(this.state, {phase: 'disconnected', authenticated: false, priority: false, busy: false, status: null, settings: null, microphone: null, objects: [], poses: [], tags: {}, seenAt: 0, message: error?.message || 'Disconnected. WiFi returns when the camera’s session expires.'}); this.emit();
     }
     async signIn(token) {
       if (!this.transport.connected || this.state.busy) throw new Error('Connect the camera first.');
@@ -231,6 +232,11 @@
         this.state.identity = current; this.state.status = status; this.state.seenAt = this.now();
         if (this.state.authenticated) {
           if (!this.state.settings && this.supported('settings')) { const data = await this.command('settings'); if (epoch !== this.epoch) return; this.state.settings = data; }
+          if (!this.audioStreaming && this.now() >= this.nextMicrophone && this.supported('microphone')) {
+            const data = await this.command('microphone'); if (epoch !== this.epoch) return;
+            if (!object(data) || data.camera_id !== this.expectedId || data.source_id !== 'native') throw new Error('The microphone did not identify this camera.');
+            this.state.microphone = data; this.nextMicrophone = this.now() + 5000;
+          }
           if (this.now() >= this.nextObjects && this.supported('objects')) { const data = await this.command('objects'); if (epoch !== this.epoch) return; this.state.objects = Array.isArray(data.objects) ? data.objects.slice(0, 4) : []; this.nextObjects = this.now() + 10000; }
           if (!this.audioStreaming && this.supported('poses')) { const data = await this.command('poses'); if (epoch !== this.epoch) return; this.state.poses = Array.isArray(data.objects) ? data.objects.slice(0, 4) : []; }
           const tags = this.state.objects.filter((v) => v.enrolled && /^[0-9a-fA-F]{16}$/.test(v.object_id));

@@ -277,19 +277,23 @@
     const selected = () => choices.find((value) => value.id === picker.value);
     function paint() {
       const found = !!session.identity, expanded = form.classList.contains('connection-open'), asking = form.classList.contains('unlock-open');
-      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || found && !expanded;
-      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || found && !expanded;
+      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || !expanded;
+      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || !expanded;
       form.querySelector('#hostedCameraPasswordField').hidden = !asking;
       input.required = asking; input.disabled = working;
       host.disabled = working || found || !!selected(); picker.disabled = working || found;
-      button.hidden = found && !asking; button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect camera';
+      button.hidden = !asking && (found || !expanded); button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect board';
       unlock.hidden = !found || !!session.secret || asking;
-      disconnect.disabled = working || !found;
+      disconnect.disabled = working || !found; disconnect.hidden = !found;
+      connection.disabled = working;
       form.classList.toggle('hosted-connected', found); layout();
     }
-    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'hostedCameraConnectionToggle'; connection.className = 'btn'; connection.textContent = 'Connection'; connection.hidden = true;
-    connection.setAttribute('aria-expanded', 'false'); form.append(connection);
-    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint(); };
+    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'cameraConnectBoard'; connection.className = 'btn primary'; connection.textContent = 'Connect board';
+    connection.setAttribute('aria-expanded', 'false'); connection.setAttribute('aria-controls', form.id); (document.querySelector('.bar .end') || form).append(connection);
+    connection.onclick = () => {
+      const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint();
+      if (open && !session.identity) (choices.length ? picker : host).focus();
+    };
     unlock.onclick = () => { form.classList.add('unlock-open'); paint(); input.focus(); };
     host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
     async function connect() {
