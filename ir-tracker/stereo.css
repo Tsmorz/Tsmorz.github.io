@@ -1,5 +1,5 @@
-.stereo-dialog{width:min(920px,94vw);max-width:94vw;max-height:94dvh;padding:22px;border:1px solid var(--rule);background:var(--body);color:var(--text);box-shadow:0 24px 100px #0005;font-family:var(--sans);overflow:auto}
-.stereo-dialog::backdrop{background:#121412a8;backdrop-filter:blur(4px)}
+.stereo-dialog{width:min(920px,94vw);max-width:94vw;max-height:94dvh;padding:22px;border:1px solid var(--rule);background:var(--body);color:var(--text);box-shadow:none;font-family:var(--sans);overflow:auto}
+.stereo-dialog::backdrop{background:rgba(0,0,0,.18);backdrop-filter:none}
 .stereo-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.stereo-heading h2{margin:0;font-size:25px;font-weight:600;letter-spacing:-.04em}.stereo-heading .eyebrow{margin:0 0 4px;font-size:9px}
 .stereo-tabs{display:flex;gap:18px;border-bottom:1px solid var(--rule);margin-bottom:14px}.stereo-tabs button{font:600 12px var(--sans);background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:8px 0;cursor:pointer}.stereo-tabs button[aria-selected=true]{border-bottom-color:var(--sig);color:var(--text)}
 .stereo-pair{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:10px}.stereo-dialog label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:600}.stereo-dialog select,.stereo-dialog input[type=number]{width:100%;min-height:34px;background:var(--body);color:var(--text);border:1px solid var(--rule);border-radius:0;padding:7px;font:12px var(--sans)}

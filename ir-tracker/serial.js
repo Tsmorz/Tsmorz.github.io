@@ -8,6 +8,8 @@
   const encoder = new TextEncoder();
   const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const idOk = (v) => Number.isInteger(v) && v > 0 && v <= 0xffffffff;
+  const credentials = new WeakMap();
+  let credentialGeneration = 0;
   function identity(value) {
     if (!object(value) || typeof value.device_id !== 'string' || !/^[0-9a-f]{12}$/.test(value.device_id) || /^0{12}$/.test(value.device_id)) throw new Error('The device did not provide a valid camera identity.');
     return {device_id: value.device_id, name: typeof value.name === 'string' ? value.name.slice(0, 64) : '', host: typeof value.host === 'string' ? value.host.slice(0, 80) : ''};
@@ -126,15 +128,16 @@
       this.changed = changed; this.now = now; this.pollMs = pollMs;
       this.transport = transport || new Transport();
       this.transport.onDisconnect = (error) => this.lost(error);
-      this.state = {phase: 'disconnected', identity: null, authenticated: false, authRequired: true, capabilities: [], status: null, settings: null, objects: [], poses: [], tags: {}, seenAt: 0, message: '', busy: false, priority: false};
-      this.epoch = 0; this.pollTimer = null; this.heartbeatTimer = null; this.expectedId = ''; this.loopRunning = false; this.nextObjects = 0; this.tagIndex = 0; this.updating = false; this.audioStreaming = false;
+      this.state = {phase: 'disconnected', identity: null, authenticated: false, authRequired: true, capabilities: [], status: null, settings: null, microphone: null, objects: [], poses: [], tags: {}, seenAt: 0, message: '', busy: false, priority: false};
+      this.epoch = 0; this.pollTimer = null; this.heartbeatTimer = null; this.expectedId = ''; this.loopRunning = false; this.nextObjects = 0; this.nextMicrophone = 0; this.tagIndex = 0; this.updating = false; this.audioStreaming = false;
     }
     emit() { this.changed(this.state); }
     canEdit() { return this.transport.connected && this.state.phase === 'connected' && this.state.authenticated && !!this.state.status && this.now() - this.state.seenAt < 6000 && !this.state.busy; }
     supported(op) { return this.state.capabilities.includes(op); }
     revoke(message) {
-      clearTimeout(this.heartbeatTimer); this.heartbeatTimer = null; this.nextObjects = 0; this.tagIndex = 0;
-      Object.assign(this.state, {authenticated: false, priority: false, settings: null, objects: [], poses: [], tags: {}, message}); this.emit();
+      credentials.delete(this);
+      clearTimeout(this.heartbeatTimer); this.heartbeatTimer = null; this.nextObjects = 0; this.nextMicrophone = 0; this.tagIndex = 0;
+      Object.assign(this.state, {authenticated: false, priority: false, settings: null, microphone: null, objects: [], poses: [], tags: {}, message}); this.emit();
     }
     async command(op, args = {}, options) {
       const epoch = this.epoch;
@@ -157,6 +160,8 @@
       }
     }
     async connect(port, expectedId = '') {
+      credentials.delete(this);
+      this.state.microphone = null; this.nextMicrophone = 0;
       const epoch = ++this.epoch; this.expectedId = expectedId; this.state.phase = 'connecting'; this.state.message = 'Checking camera identity…'; this.emit();
       try {
         await this.transport.open(port);
@@ -170,21 +175,48 @@
       } catch (error) { if (epoch === this.epoch) { this.state.message = error.message; await this.transport.close(); this.lost(error); } throw error; }
     }
     lost(error) {
+      credentials.delete(this);
       this.audioStreaming = false;
       ++this.epoch; clearTimeout(this.pollTimer); clearTimeout(this.heartbeatTimer); this.pollTimer = this.heartbeatTimer = null;
-      Object.assign(this.state, {phase: 'disconnected', authenticated: false, priority: false, busy: false, status: null, settings: null, objects: [], poses: [], tags: {}, seenAt: 0, message: error?.message || 'Disconnected. WiFi returns when the camera’s session expires.'}); this.emit();
+      Object.assign(this.state, {phase: 'disconnected', authenticated: false, priority: false, busy: false, status: null, settings: null, microphone: null, objects: [], poses: [], tags: {}, seenAt: 0, message: error?.message || 'Disconnected. WiFi returns when the camera’s session expires.'}); this.emit();
     }
     async signIn(token) {
       if (!this.transport.connected || this.state.busy) throw new Error('Connect the camera first.');
       if (typeof token !== 'string' || !token || encoder.encode(token).length > 64 || /[\x00-\x1f\x7f]/.test(token)) throw new Error('Enter a password of at most 64 bytes, without control characters.');
+      credentials.delete(this);
       this.state.busy = true; this.emit(); const epoch = this.epoch;
       try {
         const data = await this.command('auth', {token});
         if (epoch !== this.epoch) return;
         if (data.authenticated !== true) throw new Error('The camera did not confirm sign-in.');
         this.state.authenticated = true; this.state.message = ''; await this.refresh(epoch);
+        if (epoch === this.epoch && this.state.authenticated && !this.state.message && this.transport.connected && this.state.identity?.device_id === this.expectedId && this.state.status && this.now() - this.state.seenAt >= 0 && this.now() - this.state.seenAt < 6000)
+          credentials.set(this, {token, epoch, id: this.expectedId, transport: this.transport, generation: ++credentialGeneration});
       } catch (error) { if (epoch === this.epoch) this.revoke(error.message); throw error; }
       finally { if (epoch === this.epoch) { this.state.busy = false; this.emit(); } }
+    }
+    networkAccess() {
+      const grant = credentials.get(this), camera = this;
+      const valid = () => {
+        if (!grant || credentials.get(camera) !== grant) return false;
+        const current = camera.epoch === grant.epoch && camera.transport === grant.transport && camera.transport.connected &&
+          camera.state.phase === 'connected' && camera.state.authenticated && !camera.updating && camera.expectedId === grant.id && camera.state.identity?.device_id === grant.id &&
+          !!camera.state.status && camera.now() - camera.state.seenAt >= 0 && camera.now() - camera.state.seenAt < 6000;
+        if (!current) credentials.delete(camera);
+        return current;
+      };
+      if (!valid()) return null;
+      return Object.freeze({id: grant.id, name: this.state.identity.name, host: `http://p4-ir-${grant.id}.local`, epoch: grant.epoch, generation: grant.generation, valid,
+        revoke() { if (credentials.get(camera) === grant) credentials.delete(camera); },
+        async unlock(session, current = () => true) {
+          if (!valid() || !current()) throw new Error('The USB camera sign-in expired. Unlock the camera again.');
+          await session.identify(true);
+          if (!valid() || !current() || session.identity?.device_id !== grant.id || session.ownerId !== grant.id) throw new Error('The network address does not match the connected USB camera.');
+          try {
+            await session.signIn(grant.token, {id: grant.id, valid: () => valid() && current()});
+            if (!valid() || !current()) throw new Error('The USB camera connection changed while unlocking.');
+          } catch (error) { if (current() && credentials.get(camera) === grant) credentials.delete(camera); throw error; }
+        }});
     }
     schedule(epoch) { clearTimeout(this.pollTimer); if (!this.updating && this.transport.connected && epoch === this.epoch) this.pollTimer = setTimeout(async () => { await this.refresh(epoch); this.schedule(epoch); }, this.pollMs); }
     async refresh(epoch = this.epoch) {
@@ -200,13 +232,18 @@
         this.state.identity = current; this.state.status = status; this.state.seenAt = this.now();
         if (this.state.authenticated) {
           if (!this.state.settings && this.supported('settings')) { const data = await this.command('settings'); if (epoch !== this.epoch) return; this.state.settings = data; }
+          if (!this.audioStreaming && this.now() >= this.nextMicrophone && this.supported('microphone')) {
+            const data = await this.command('microphone'); if (epoch !== this.epoch) return;
+            if (!object(data) || data.camera_id !== this.expectedId || data.source_id !== 'native') throw new Error('The microphone did not identify this camera.');
+            this.state.microphone = data; this.nextMicrophone = this.now() + 5000;
+          }
           if (this.now() >= this.nextObjects && this.supported('objects')) { const data = await this.command('objects'); if (epoch !== this.epoch) return; this.state.objects = Array.isArray(data.objects) ? data.objects.slice(0, 4) : []; this.nextObjects = this.now() + 10000; }
           if (!this.audioStreaming && this.supported('poses')) { const data = await this.command('poses'); if (epoch !== this.epoch) return; this.state.poses = Array.isArray(data.objects) ? data.objects.slice(0, 4) : []; }
           const tags = this.state.objects.filter((v) => v.enrolled && /^[0-9a-fA-F]{16}$/.test(v.object_id));
           if (!this.audioStreaming && tags.length && this.supported('tag')) { const tag = tags[this.tagIndex++ % tags.length]; const data = await this.command('tag', {object_id: tag.object_id}); if (epoch !== this.epoch) return; this.state.tags[tag.object_id] = {...data, seenAt: this.now()}; }
         }
         this.state.message = !this.state.authRequired ? 'Set a camera password over WiFi first, then reconnect here.' : !this.state.authenticated ? 'Enter this camera’s password to use its controls.' : ''; this.emit();
-      } catch (error) { if (epoch === this.epoch) { this.state.message = error.message; this.emit(); if (!error.device) await this.transport.close(error); } }
+      } catch (error) { if (epoch === this.epoch) { credentials.delete(this); this.state.message = error.message; this.emit(); if (!error.device) await this.transport.close(error); } }
       finally { this.loopRunning = false; }
     }
     async set(name, value) {
@@ -241,6 +278,7 @@
     async pauseForUpdate() {
       if (!this.canEdit() || this.updating) throw new Error('Wait for a fresh signed-in camera connection.');
       if (this.state.priority || this.state.status?.wifi?.off || this.state.status?.wifi?.requested || ['starting', 'restoring'].includes(this.state.status?.session?.state)) throw new Error('Turn off IMU priority and wait for WiFi to resume before updating.');
+      credentials.delete(this);
       this.updating = true; this.state.busy = true; clearTimeout(this.pollTimer); clearTimeout(this.heartbeatTimer); this.emit();
       const deadline = Date.now() + 7000;
       while (this.loopRunning && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -250,6 +288,7 @@
       this.updating = false; this.state.busy = false; this.emit(); this.schedule(this.epoch);
     }
     async disconnect() {
+      credentials.delete(this);
       ++this.epoch; clearTimeout(this.pollTimer); clearTimeout(this.heartbeatTimer); this.state.priority = false; this.state.phase = 'disconnecting'; this.state.busy = true; this.emit();
       if (this.transport.connected && this.state.authenticated && this.supported('wifi')) { try { await this.command('wifi', {off: false}); } catch (_) {} }
       await this.transport.close();

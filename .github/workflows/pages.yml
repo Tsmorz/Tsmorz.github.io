@@ -37,13 +37,22 @@ jobs:
       - uses: actions/configure-pages@v5
         id: pages
 
+      # Use the complete event diff, including both sides of renames. A missing
+      # base, mixed paths or an unknown event conservatively runs everything.
+      - name: Choose CI scope
+        id: scope
+        run: python3 script/ci_scope.py determine --fetch-base
+
       # Validate data, build (with the Pages base path, same as before), and check.
       - name: Validate, build, and check the site
-        run: task check BASEURL="${{ steps.pages.outputs.base_path }}"
+        env:
+          CI_SCOPE: ${{ steps.scope.outputs.scope }}
+        run: task ci:scoped BASEURL="${{ steps.pages.outputs.base_path }}"
 
       # Named per attempt: a re-run keeps the earlier attempt's artifact, and deploy-pages
       # refuses to pick between two with the same name.
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: github-pages-${{ github.run_attempt }}
 

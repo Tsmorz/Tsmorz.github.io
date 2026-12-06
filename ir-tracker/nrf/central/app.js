@@ -135,24 +135,32 @@ function setSettingsOpen(open) {
   const top = document.querySelector("header").getBoundingClientRect().bottom;
   const offset = window.P4_CENTRAL_WORKSPACE ? document.body.getBoundingClientRect().top : 0;
   drawer.style.top = `${Math.max(0, top - offset)}px`;
+  drawer.style.maxHeight = window.P4_CENTRAL_WORKSPACE ? `${Math.max(0, innerHeight - top)}px` : "";
   drawer.hidden = !open;
   $("settings").setAttribute("aria-expanded", String(open));
 }
 $("settings").addEventListener("click", () => setSettingsOpen($("settings-drawer").hidden));
 $("settings-close").addEventListener("click", () => setSettingsOpen(false));
 window.addEventListener("resize", () => !$("settings-drawer").hidden && setSettingsOpen(true));
-const drawerDialogOpen = () => $("fw-dialog").open || $("panel-dialog").open || $("act-dialog").open || $("joy-dialog").open;
+const drawerDialogOpen = () => ["fw-dialog", "panel-dialog", "cal-dialog", "act-dialog", "joy-dialog"].some((id) => $(id).open) || !!document.querySelector(":popover-open");
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("settings-drawer").hidden && !drawerDialogOpen()) setSettingsOpen(false);
 });
-// A press anywhere else closes it too, except on its own key (which toggles it) and in the
-// dialogs it opens. The press still does whatever it was for, e.g. picks a board.
-document.addEventListener("pointerdown", (event) => {
-  const drawer = $("settings-drawer");
-  if (drawer.hidden || drawerDialogOpen()) return;
-  if (drawer.contains(event.target) || $("settings").contains(event.target)) return;
-  setSettingsOpen(false);
-});
+// The central workspace owns cross-shadow/iframe gestures. Standalone pages
+// require both pointer ends outside so dragging a slider or selecting text
+// beyond the drawer never dismisses it.
+if (!(window.P4_CENTRAL_WORKSPACE && window.P4Dismiss)) {
+  let drawerPress = null;
+  const outsideDrawer = (event) => !$("settings-drawer").contains(event.target) && !$("settings").contains(event.target);
+  document.addEventListener("pointerdown", (event) => {
+    drawerPress = !$("settings-drawer").hidden && !drawerDialogOpen() && event.isPrimary !== false && event.button === 0 && outsideDrawer(event) ? event.pointerId : null;
+  });
+  document.addEventListener("pointerup", (event) => {
+    const pressed = drawerPress; drawerPress = null;
+    if (pressed !== null && pressed === event.pointerId && !$("settings-drawer").hidden && !drawerDialogOpen() && outsideDrawer(event)) setSettingsOpen(false);
+  });
+  document.addEventListener("pointercancel", () => { drawerPress = null; });
+}
 
 // ---- draggable seams ----------------------------------------------------------------------
 // In the laptop layout the seams between panels can be dragged, or moved with the arrow keys once
@@ -1381,7 +1389,7 @@ function askForPairing(wanted) {
 }
 
 function showTappedBoard() {
-  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Add board";
+  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Connect board";
   if (tappedBoard) setStatus(`Opened from board ${tappedBoard}'s tag: press Connect ${tappedBoard}`);
 }
 
@@ -1450,9 +1458,9 @@ async function addBoard() {
       const unpaired = error.name === "SecurityError" || /authenticat|pair|insufficient|unknown reason/i.test(error.message);
       if (!transient || Date.now() + RECONNECT_PAUSE_MS >= deadline) {
         setStatus(saved
-          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Add board again and wait a moment before picking it`
-          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), Add board, and enter the code from its USB console`
-          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then Add board`
+          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Choose Connect board again and wait a moment before picking it`
+          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), choose Connect board, and enter the code from its USB console`
+          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then choose Connect board`
             : `Couldn't connect to ${device.name}: ${error.message}`, { bad: true });
         return;
       }
@@ -1646,7 +1654,7 @@ async function keepConnected(device, name, { asleep = false } = {}) {
       const slow = Date.now() >= slowFrom;
       if (!toldToAdd && Date.now() >= forgottenAt) {
         toldToAdd = true;
-        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then Add board`, { bad: true });
+        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then choose Connect board`, { bad: true });
       }
       if (slow && !warned) {
         warned = true;
@@ -2901,17 +2909,19 @@ $("fw-route").addEventListener("change", () => showFirmwareRoute(firmwareRoute()
 // stays open under it (its own handler leaves it alone while a dialog is open). Both ends of the
 // click must be outside, so a text selection dragged out of the dialog doesn't close it.
 function closeOnBackdropClick(dialog) {
+  if (window.P4_CENTRAL_WORKSPACE && window.P4Dismiss) return;
   const outside = (event) => {
     if (event.target !== dialog) return false;
     const box = dialog.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (event) => (pressedOutside = outside(event)));
-  dialog.addEventListener("click", (event) => {
-    if (pressedOutside && outside(event)) dialog.close();
-    pressedOutside = false;
+  let pressedOutside = null;
+  dialog.addEventListener("pointerdown", (event) => (pressedOutside = event.isPrimary !== false && event.button === 0 && outside(event) ? event.pointerId : null));
+  dialog.addEventListener("pointerup", (event) => {
+    const pressed = pressedOutside; pressedOutside = null;
+    if (dialog.open && pressed !== null && pressed === event.pointerId && outside(event)) dialog.close();
   });
+  dialog.addEventListener("pointercancel", () => { pressedOutside = null; });
 }
 
 async function takeImageFile(file) {
@@ -3337,14 +3347,14 @@ $("latency-copy").addEventListener("click", async () => {
 // (replay-view.js). Boards stay connected and recordings carry on underneath.
 initReplay({ getColors: () => colors });
 initCalibrate({ getBoard: () => selected, drawPose, drawBoardPicture, setStatus });
-initSpeech({ getBoard: () => selected, isRecording: () => recorder.active,
+initSpeech({ getBoard: () => selected, isRecording: () => recorder.active || !!window.P4AudioSources?.locked,
   getTranscriptIntent: window.P4_CENTRAL_WORKSPACE ? () => window.P4VoiceWorkspace?.transcriptIntent?.() : undefined,
   onTranscript: window.P4_CENTRAL_WORKSPACE ? (detail) => window.dispatchEvent(new CustomEvent("p4-transcript", {detail})) : undefined });
 initActuators({ getBoard: () => selected });
 initHaptics({ getBoard: () => selected, getBoards: () => boards.values() });
 initJoystick({ getBoard: () => selected });
 initIrLeds({ getBoard: () => selected, setStatus });
-initWhatsNew({ getBoards: () => [...boards.values()] });
+initWhatsNew({ getBoards: () => [...boards.values()], central: !!window.P4_CENTRAL_WORKSPACE });
 function showReplay(show) {
   if (show) $("panel-dialog").close(); // a session dropped on the page opens Replay from over it
   $("replay").hidden = !show;
@@ -3437,6 +3447,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
       const source = this.speechDevices().find((device) => device.key === key);
       return source?.available ? await startSpeech(boards.get(key)) : false;
     },
+    audioSource(key) { return this.speechDevices().some((device) => device.key === key && device.available) ? boards.get(key) || null : null; },
     async startRelayedSpeech(source) {
       if (recorder.active || usbFlashing || flashBusy.upload || !source?.key?.startsWith("camera:") || !source.connected || !source.canStreamAudio ||
           typeof source.startAudioStream !== "function" || typeof source.stopAudioStream !== "function") return false;
@@ -3466,6 +3477,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
 
 
 profileEditor = bindProfileEditor($("hardware-profile"), {
+  expanded: !!window.P4_CENTRAL_WORKSPACE,
   save: async (profile, key) => {
     const board = boards.get(key);
     if (!board?.connected || board !== selected) throw Error("The selected board changed; reopen its profile");

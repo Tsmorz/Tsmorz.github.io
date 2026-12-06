@@ -1,0 +1,44 @@
+/* The Cameras instrument typography is shared by the outer workspace and the
+   generated Controllers surface. Keep normal and compact roles separate: the
+   embedded camera chooses its own viewport breakpoint. */
+:root {
+  --type-body:400 13.5px/1.45 var(--sans);
+  --type-pane:400 13.5px/1.45 var(--sans);
+  --type-pane-compact:400 11.5px/1.45 var(--sans);
+  --type-button:600 12.5px/1.45 var(--sans);
+  --type-button-compact:600 11px/1.45 var(--sans);
+  --type-toolbar:600 11px/1.45 var(--sans);
+  --type-nav:650 11px/1.45 var(--sans);
+  --type-heading:650 11.5px/1.3 var(--sans);
+  --type-label:400 13.5px/1.45 var(--sans);
+  --type-label-compact:400 11px/1.45 var(--sans);
+  --type-switch:400 13.5px/1.3 var(--sans);
+  --type-switch-compact:400 11px/1.3 var(--sans);
+  --type-help:400 12.5px/1.45 var(--sans);
+  --type-help-compact:400 11px/1.45 var(--sans);
+  --type-mono:500 11.5px var(--mono);
+  --type-meter:500 11px/1.45 var(--mono);
+  --type-key-width:88%;
+  --type-heading-width:80%;
+  --type-nav-width:80%;
+}
+body{font:var(--type-body)}
+.workspace-tab,.nrf-body .central-nrf-tabs button{font:var(--type-nav);font-stretch:var(--type-nav-width);text-transform:uppercase;letter-spacing:0}
+.panel-heading h2,.workspace-dialog-header h2,.camera-recording-heading h2,.voice-heading h2,.stereo-heading h2,
+:is([data-central-workspace],:host([data-central-workspace])) .nrf-body main:not(.replay) section h2{font:var(--type-heading);font-stretch:var(--type-heading-width);letter-spacing:.08em;text-transform:uppercase}
+.workspace-dialog-body,.camera-recording-body,.voice-dialog,.stereo-dialog,.nrf-body main section{font:var(--type-pane)}
+.button:not(.small):not(.square),.nrf-body main button:not(.info):not(.h2-key){font:var(--type-button);font-stretch:var(--type-key-width);letter-spacing:.02em}
+.top-actions .button:not(.square),.nrf-body header button:not(.theme-toggle){font:var(--type-toolbar);font-stretch:var(--type-key-width);letter-spacing:.02em}
+.nrf-body header #settings,.nrf-body header #replay-key,.nrf-body header #connect{min-height:29px;padding:4px 10px;border-radius:2px}
+.nrf-body header .central-nrf-tabs button{height:30px;min-height:30px;padding:5px 9px;border:0;border-radius:0;font:var(--type-nav);font-stretch:var(--type-nav-width);text-transform:uppercase;letter-spacing:0;transition:none}
+.nrf-body header .central-nrf-tabs button[aria-selected=true]{color:var(--signal-ink);background:var(--inset);box-shadow:inset 0 -2px var(--signal)}
+.workspace-dialog-body label,.camera-recording-body label,.voice-dialog label,.stereo-dialog label,.nrf-body main label{font:var(--type-label)}
+.nrf-body main .hint{font:var(--type-help)}
+code,.mono{font:var(--type-mono)}
+.nrf-body .live b{font:var(--type-meter)}
+@media(min-width:1000px) and (min-height:420px){
+  .workspace-dialog-body,.camera-recording-body,.voice-dialog,.stereo-dialog,.nrf-body main section{font:var(--type-pane-compact)}
+  .button:not(.small):not(.square),.nrf-body main button:not(.info):not(.h2-key){font:var(--type-button-compact);font-stretch:var(--type-key-width)}
+  .workspace-dialog-body label,.camera-recording-body label,.voice-dialog label,.stereo-dialog label,.nrf-body main label{font:var(--type-label-compact)}
+  .nrf-body main .hint{font:var(--type-help-compact)}
+}

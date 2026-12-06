@@ -9,6 +9,67 @@ import {document, window} from './central-context.js';
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-shared-tabs-and-camera-settings-close",
+    date: "2026-12-06",
+    title: "Matching tabs and easier camera settings",
+    items: [
+      "Cameras and Controllers use the same tab size and orange accents. Audio & voice matches the other header buttons.",
+      "Camera Settings has a close key. Click outside or press Escape to return to the previous camera tab; dragging from inside keeps Settings open.",
+    ],
+  },
+  {
+    id: "2026-12-06-tracking-usb-network-and-dismiss",
+    date: "2026-12-06",
+    title: "Controller monitoring and matching workspace panels",
+    items: [
+      "The workspace is labelled Real-time object tracking. Updates follows the same compact typography, borders and controls as Cameras and Controllers, with stacked sections on phones.",
+      "Devices has an X to close it. Click away to close workspace popups and controller settings; dragging from inside leaves them open. Closing a capture panel stops its microphone or recording safely.",
+      "View shows the camera's controller orientation, gyro and acceleration through its network connection. Choose a known camera's USB network route to carry these readings alongside video on the native four-pin cable; older or disconnected readings are marked as last samples.",
+    ],
+  },
+  {
+    id: "2026-12-06-cameras-audio-and-voice",
+    date: "2026-12-06",
+    title: "Matching type and one Audio & voice panel",
+    items: [
+      "The workspace follows the earlier Cameras typography, including its compact text and condensed navigation. Cameras and Controllers share matching fonts, weights and spacing. The camera workspace tab is named Cameras. Replay and Settings also share the Controllers icons and button styling.",
+      "Audio & voice combines the microphone picker and voice commands in one panel. Choose no microphone, this computer, a P4 or a controller for camera recordings. Talk starts speech capture; spoken page commands have a separate opt-in.",
+      "The Notes editor and its copy/export controls have been removed. Previously saved text is left untouched in browser storage.",
+      "Cameras contains the same full settings as the device page over WiFi. USB-only controls keep their smaller settings panel; Updates handles firmware installation.",
+    ],
+  },
+  {
+    id: "2026-12-06-camera-recording-and-audio",
+    date: "2026-12-06",
+    title: "Camera recordings, replay and shared microphones",
+    items: [
+      "Camera has Record and Replay beside Settings. Save up to 30 seconds of video, tracking and selected audio in this browser, or export a take to import later.",
+      "Audio in the workspace header selects the same microphone for Camera recordings and Voice & notes: this computer, either connected controller, or a supported P4 camera's own microphone. Camera microphone capture needs updated camera firmware.",
+      "Updated camera firmware reports the filter's full covariance and position and rotation uncertainty for each pose. Recordings retain their timestamped history for every reported object; unavailable confidence stays unavailable in replay.",
+      "Connect board stays at the right of the Camera and Controllers headers. Camera firmware updates live in Updates.",
+      "Popup windows use plain borders and a subtle backdrop, without glowing shadows or background blur.",
+    ],
+  },
+  {
+    id: "2026-12-06-workspace-previews-health-and-news",
+    date: "2026-12-06",
+    title: "Camera views and a clearer workspace",
+    items: [
+      "Camera has a 90° clockwise rotate button beside Mirror. Choosing a camera in View opens its preview right away, with separate mirror and rotation choices for each camera.",
+      "P4 IR camera views use a negative picture in the light theme and the normal picture in dark. Regular webcams keep their natural colors.",
+      "Device health shows the complete hardware profile and endurance test without opening extra sections. Controller settings stay together in one scrollable drawer.",
+      "What's new is in the workspace header, so the same camera and controller changes are available from every tab.",
+    ],
+  },
+  {
+    id: "2026-12-06-controller-settings-scroll",
+    date: "2026-12-06",
+    title: "All controller settings in one place",
+    items: [
+      "The IR workspace shows controller settings together in one scrollable drawer. Scroll through every section while the heading and Close button stay in reach.",
+    ],
+  },
+  {
     id: "2026-12-06-imu-cross-axis",
     date: "2026-12-06",
     title: "IMU calibration measures how the sensor's axes cross",

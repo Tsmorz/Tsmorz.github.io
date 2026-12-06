@@ -70,7 +70,8 @@ export function takeClock(seconds) {
 
 /** Copy the workspace's intent at capture time, never a later tab selection. */
 export function transcriptIntent(value) {
-  return value && ["notes", "commands"].includes(value.mode) && typeof value.enabled === "boolean" ? {mode: value.mode, enabled: value.enabled} : null;
+  return value && ["notes", "commands"].includes(value.mode) && typeof value.enabled === "boolean" && (value.generation === undefined || Number.isSafeInteger(value.generation) && value.generation >= 0)
+    ? {mode: value.mode, enabled: value.enabled, ...(value.generation === undefined ? {} : {generation: value.generation})} : null;
 }
 
 /** A final transcript's public text/source envelope, never its audio or Board object. */
@@ -82,8 +83,10 @@ export function transcriptDetail({id, text, board, at, lostSamples = 0, incomple
       !key && !boardId || key.length > 128 || boardId.length > 128 ||
       !Number.isSafeInteger(lostSamples) || lostSamples < 0 || !(at instanceof Date) || !Number.isFinite(at.getTime())) return null;
   const computer = board.sourceKind === "computer";
+  const camera = board.sourceKind === "camera";
   if (computer && key !== "computer:default") return null;
-  const source = computer ? {kind: "computer", key, name: "Computer microphone"} : {kind: "controller", boardId, key, name: typeof board.displayName === "string" ? board.displayName.slice(0, 128) : "Controller"};
+  if (camera) { const found = /^camera:([0-9a-f]{12}):native$/.exec(key); if (!found || found[1] !== boardId) return null; }
+  const source = computer ? {kind: "computer", key, name: "Computer microphone"} : {kind: camera ? "camera" : "controller", boardId, key, name: typeof board.displayName === "string" ? board.displayName.slice(0, 128) : camera ? "Camera microphone" : "Controller"};
   const detail = {id, text, source,
     at: at.toISOString(), lostSamples, engine: "whisper"};
   if (intent !== null) {
@@ -92,7 +95,7 @@ export function transcriptDetail({id, text, board, at, lostSamples = 0, incomple
     detail.intent = captured;
   }
   if (incomplete) detail.incomplete = true;
-  if (["camera-serial", "camera-wifi"].includes(board.speechRoute)) detail.source.transport = board.speechRoute;
+  if (["camera-serial", "camera-wifi", "camera-native-serial", "camera-native-wifi"].includes(board.speechRoute)) detail.source.transport = board.speechRoute;
   return detail;
 }
 

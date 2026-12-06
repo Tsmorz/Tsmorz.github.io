@@ -139,8 +139,15 @@ or rely on CI. `Taskfile.yml` is the single entrypoint (`task --list`); `script/
 
 ## Deployment
 
-`.github/workflows/pages.yml` builds on every push and PR, runs html-proofer, and deploys to Pages from
+`.github/workflows/pages.yml` builds on pushes to main and PRs, runs html-proofer, and deploys to Pages from
 `main`. Repo setting: **Settings → Pages → Source = GitHub Actions**; don't re-enable the legacy build.
+
+`task ci` always runs the full suite. The workflow uses `script/ci_scope.py` to compare the complete
+PR merge tree or push before/after trees. Only changes wholly inside generated `ir-tracker/` use
+`task ci:scoped CI_SCOPE=ir-tracker-only`; mixed paths, unavailable bases and manual runs stay full.
+That lane retains site data/version/installer checks, the explicit-baseurl build, JS references and
+internal links, plus `check:ir-tracker` (exact manifest inventory, SHA-256 hashes and JS syntax).
+Do not broaden its path allowance to shared files or skip the `build`/`deploy` job contexts.
 
 ### CI gotchas
 

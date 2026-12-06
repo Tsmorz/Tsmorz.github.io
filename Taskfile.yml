@@ -145,9 +145,19 @@ tasks:
   check:fast:
     desc: "Quick checks, no build: _data content, firmware installer files, swing-up port, lab math, vision and embedded models, CSV fit, recipe units, glide path, tag tracker, haptography, script versions"
     cmds:
+      - task: check:metadata
+      - task: check:simulations
+
+  check:metadata:
+    desc: Check site data, cache versions and installer files without running simulations
+    cmds:
       - task: check:data
       - task: check:versions
       - task: check:installer
+
+  check:simulations:
+    desc: Check every interactive page's mathematical models
+    cmds:
       - task: check:swingup
       - task: check:lab
       - task: check:vision
@@ -161,15 +171,50 @@ tasks:
   check:
     desc: "Everything CI runs: quick checks, then build, JS references, internal links"
     cmds:
+      - task: check:ci-tools
+      - task: check:ir-tracker
       - task: check:fast
+      - task: check:built-site
+
+  check:built-site:
+    desc: Build with the explicit base URL, then check JS references and internal links
+    cmds:
       - task: build
       - task: check:js
       - task: check:links
+
+  check:ci-tools:
+    desc: Test conservative CI classification and published dashboard validation
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python3 -m unittest discover -s tests/ci -p 'test_*.py'
+
+  check:ir-tracker:
+    desc: Check the published dashboard inventory, asset hashes and JavaScript syntax
+    cmds:
+      - python3 script/check_ir_tracker.py
+
+  check:published-dashboard:
+    desc: Check a dashboard-only publication without unrelated simulation suites
+    cmds:
+      - task: check:ci-tools
+      - task: check:ir-tracker
+      - task: check:metadata
+      - task: check:built-site
 
   ci:
     desc: Local copy of CI (the same checks, build and links as task check)
     cmds:
       - task: check
+
+  ci:scoped:
+    desc: Run the validated workflow scope; absent scope runs the full checks
+    env:
+      SITE_CI_SCOPE: '{{.CI_SCOPE | default "full"}}'
+      SITE_CI_BASEURL: '{{.BASEURL}}'
+    cmds:
+      - python3 script/ci_scope.py run
 
   clean:
     desc: Remove the built site and Jekyll cache

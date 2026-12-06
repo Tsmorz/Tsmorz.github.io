@@ -87,10 +87,10 @@
   }
   class Session {
     constructor({fetcher = root.fetch, now = () => Date.now()} = {}) {
-      this.fetcher = fetcher.bind(root); this.now = now; this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.epoch = 0; this.identifying = null; this.controllers = new Set(); this.assets = new Map(); this.ownerHost = ''; this.ownerId = '';
+      this.fetcher = fetcher.bind(root); this.now = now; this.host = ''; this.route = 'network'; this.identity = null; this.secret = ''; this.freshAt = 0; this.epoch = 0; this.authGeneration = 0; this.borrowing = null; this.identifying = null; this.controllers = new Set(); this.assets = new Map(); this.ownerHost = ''; this.ownerId = ''; this.accessLease = null; this.accessTimer = null; this.onAccessRevoked = null;
     }
     async identify(force = false) {
-      if (!this.host) throw new Error('Connect a camera over WiFi first.');
+      if (!this.host) throw new Error('Connect a camera over the network first.');
       if (!force && this.identity && this.now() - this.freshAt < 5000) return this.identity;
       if (this.identifying) return this.identifying;
       const epoch = this.epoch, host = this.host;
@@ -109,8 +109,21 @@
       try { return await work; } finally { if (this.identifying === work) this.identifying = null; }
     }
     async request(path, options = {}) {
+      this.checkAccess();
+      const generation = this.authGeneration;
+      const {authority, ...requestOptions} = options;
+      const checkAuthority = () => {
+        if (authority && (!authority.valid() || this.identity?.device_id !== authority.id || this.ownerId !== authority.id)) {
+          if (generation === this.authGeneration) this.secret = '';
+          throw new Error('The USB camera connection changed while unlocking.');
+        }
+      };
+      checkAuthority();
       path = cameraPath(path); const epoch = this.epoch;
-      await this.identify(); if (epoch !== this.epoch) throw new Error('The camera connection changed.');
+      await this.identify(); if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera connection or sign-in changed.');
+      this.checkAccess();
+      checkAuthority();
+      const sentSecret = this.secret;
       const headers = new Headers(options.headers || {}); headers.delete('X-Token');
       if (this.secret) headers.set('X-Token', this.secret);
       const controller = new AbortController(), abort = () => controller.abort();
@@ -119,36 +132,72 @@
       const timer = options.stream ? null : setTimeout(abort, 15000);
       const cleanup = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); this.controllers.delete(controller); };
       try {
-        const response = await this.fetcher(this.host + path, {...options, headers, signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
-        if (epoch !== this.epoch) throw new Error('The camera connection changed.');
-        if (response.status === 401) this.secret = '';
+        const response = await this.fetcher(this.host + path, {...requestOptions, headers, signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
+        if (epoch !== this.epoch || generation !== this.authGeneration) { controller.abort(); throw new Error('The camera connection or sign-in changed.'); }
+        if (response.status === 401 && generation === this.authGeneration && sentSecret === this.secret) { this.secret = ''; if (this.accessLease) this.revokeAccess('Unlock the camera to continue.'); }
         if (!response.body) { cleanup(); return response; }
         const reader = response.body.getReader(); let ended = false;
+        const current = () => epoch === this.epoch && generation === this.authGeneration;
         const finish = () => { if (!ended) { ended = true; cleanup(); reader.releaseLock(); } };
         const body = new ReadableStream({
-          async pull(out) { try { const next = await reader.read(); if (next.done) { out.close(); finish(); } else out.enqueue(next.value); } catch (error) { out.error(error); finish(); } },
+          async pull(out) { try { const next = await reader.read(); if (!current()) { controller.abort(); await reader.cancel(); throw new Error('The camera connection or sign-in changed.'); } if (next.done) { out.close(); finish(); } else out.enqueue(next.value); } catch (error) { out.error(error); finish(); } },
           async cancel(reason) { controller.abort(); try { await reader.cancel(reason); } finally { finish(); } }
         });
         return new Response(body, {status: response.status, statusText: response.statusText, headers: response.headers});
       } catch (error) { cleanup(); throw error; }
     }
-    async connect(host, secret = '') {
+    async connect(host, secret = '', expectedId = '') {
       const origin = localOrigin(host); password(secret);
+      if (expectedId && !/^[0-9a-f]{12}$/.test(expectedId)) throw new Error('Choose a connected USB camera.');
       if (this.ownerHost && origin !== this.ownerHost) throw new Error('Disconnect before choosing another camera.');
       this.close(); this.host = origin;
       const epoch = this.epoch;
-      try { await this.identify(true); if (secret) await this.signIn(secret); this.ownerHost = origin; this.ownerId = this.identity.device_id; return this.identity; }
+      try { await this.identify(true); if (expectedId && this.identity.device_id !== expectedId) throw new Error('The network address does not match the connected USB camera.'); if (secret) await this.signIn(secret); this.ownerHost = origin; this.ownerId = this.identity.device_id; return this.identity; }
       catch (error) { if (epoch === this.epoch) this.close(); throw error; }
     }
-    async signIn(secret) {
+    async signIn(secret, authority = null) {
       password(secret); if (!secret) throw new Error('Enter the camera password.');
+      if (authority && !authority.valid()) throw new Error('The USB camera connection changed while unlocking.');
+      if (!authority) this.borrowing = null;
+      const generation = ++this.authGeneration;
+      this.releaseAccess(); this.secret = '';
       const epoch = this.epoch;
-      await this.identify(true); if (epoch !== this.epoch) throw new Error('The camera connection changed.'); this.secret = secret;
+      await this.identify(true); if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera connection changed.');
+      if (authority && (!authority.valid() || this.identity?.device_id !== authority.id || this.ownerId !== authority.id)) throw new Error('The USB camera connection changed while unlocking.');
+      this.secret = secret;
       try {
-        const response = await this.request('/status'); const status = await response.json();
+        const response = await this.request('/status', {authority}); const status = await response.json();
+        if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera sign-in changed.');
         if (!response.ok || status.signed_in !== true) throw new Error('The camera did not accept this password.');
         return status;
-      } catch (error) { if (epoch === this.epoch) this.secret = ''; throw error; }
+      } catch (error) { if (epoch === this.epoch && generation === this.authGeneration) this.secret = ''; throw error; }
+    }
+    async borrowAccess(access) {
+      if (!access?.valid?.() || !/^[0-9a-f]{12}$/.test(access.id || '')) throw new Error('The USB camera sign-in expired. Unlock the camera again.');
+      const epoch = this.epoch, attempt = {}; this.borrowing = attempt; ++this.authGeneration;
+      const current = () => this.epoch === epoch && this.borrowing === attempt;
+      this.releaseAccess(); this.secret = '';
+      try {
+        await this.identify(true);
+        if (!current() || this.identity?.device_id !== access.id || this.ownerId !== access.id) throw new Error('The network address does not match the connected USB camera.');
+        await access.unlock(this, current);
+        if (!current() || !access.valid() || !this.secret) throw new Error('The USB camera connection changed while unlocking.');
+        this.accessLease = access;
+        this.accessTimer = setInterval(() => { if (!access.valid()) this.revokeAccess('The USB camera sign-in ended. Unlock the camera to continue.'); }, 1000);
+        this.accessTimer.unref?.();
+      } catch (error) { if (current()) { access.revoke?.(); this.secret = ''; this.releaseAccess(); } throw error; }
+      finally { if (this.borrowing === attempt) this.borrowing = null; }
+    }
+    releaseAccess() { clearInterval(this.accessTimer); this.accessTimer = null; this.accessLease = null; }
+    checkAccess() {
+      if (this.accessLease && !this.accessLease.valid()) {
+        const message = 'The USB camera sign-in ended. Unlock the camera to continue.';
+        this.revokeAccess(message); throw new Error(message);
+      }
+    }
+    revokeAccess(message) {
+      ++this.authGeneration;
+      this.accessLease?.revoke?.(); this.releaseAccess(); this.secret = ''; this.cancelRequests(); this.onAccessRevoked?.(message);
     }
     events(path = '/events') { return new EventStream(this.request.bind(this), path); }
     async image(element, path) {
@@ -184,10 +233,15 @@
       })();
       return stop;
     }
-    close() {
+    cancelRequests() {
+      this.borrowing = null;
       ++this.epoch; for (const controller of this.controllers) controller.abort(); this.controllers.clear();
       for (const [element, value] of this.assets) if (value.url) { URL.revokeObjectURL(value.url); if (element.getAttribute?.('src') === value.url) element.removeAttribute('src'); } this.assets.clear();
-      this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.identifying = null;
+      this.identifying = null;
+    }
+    close() {
+      this.releaseAccess(); this.cancelRequests();
+      this.host = ''; this.route = 'network'; this.identity = null; this.secret = ''; this.freshAt = 0;
     }
   }
   const session = new Session();
@@ -206,41 +260,101 @@
   function mount({connected = () => {}, disconnected = () => {}} = {}) {
     if (!hosted || !root.document || root.document.getElementById('hostedCameraConnection')) return;
     const document = root.document, style = document.createElement('style');
-    style.textContent = '#hostedCameraConnection{position:relative;z-index:4;padding:12px 16px;border-bottom:1px solid var(--rule,#b4aea1);background:var(--body,#f4f2ec);display:flex;align-items:end;gap:12px;flex-wrap:wrap}#hostedCameraConnection label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2,#46433c)}#hostedCameraConnection input{width:230px;max-width:100%;min-height:32px}#hostedCameraConnection p{flex-basis:100%;margin:0;font:500 11px var(--mono,monospace);color:var(--muted,#6a655b)}#hostedCameraConnection p.bad{color:var(--red,#b8322a)}@media(min-width:981px)and(min-height:541px){#hostedCameraConnection~.deck{height:calc(100dvh - var(--bar-height) - var(--hosted-connection-height,0px))}}@media(max-width:600px){#hostedCameraConnection label{flex:1;min-width:180px}#hostedCameraConnection input{width:100%}}';
+    style.textContent = '#hostedCameraConnection{position:relative;z-index:4;padding:10px 12px;border-bottom:1px solid var(--rule,#b4aea1);background:var(--body,#f4f2ec);display:flex;align-items:end;gap:8px;flex-wrap:wrap}#hostedCameraConnection label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2,#46433c)}#hostedCameraConnection :is(input,select){width:230px;max-width:100%;min-height:32px}#hostedCameraConnection p{flex-basis:100%;margin:0;font:500 11px var(--mono,monospace);color:var(--muted,#6a655b)}#hostedCameraConnection p.bad{color:var(--red,#b8322a)}@media(min-width:981px)and(min-height:541px){#hostedCameraConnection~.deck{height:calc(100dvh - var(--bar-height) - var(--hosted-connection-height,0px))}}@media(max-width:600px){#hostedCameraConnection label{flex:1;min-width:180px}#hostedCameraConnection :is(input,select){width:100%}}';
     document.head.append(style);
     const form = document.createElement('form'); form.id = 'hostedCameraConnection';
-    form.innerHTML = '<label>Camera address<input id="hostedCameraHost" type="text" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local" required></label><label>Camera password<input id="hostedCameraPassword" type="password" autocomplete="off" maxlength="64"></label><button id="hostedCameraConnect" class="btn primary" type="submit">Connect over WiFi</button><button id="hostedCameraDisconnect" class="btn" type="button" disabled>Disconnect</button><a id="hostedCameraOpenDevice" class="btn" target="_blank" rel="noopener" hidden>Open device page ↗</a><p id="hostedCameraState" role="status">Connect a camera on your local network. Allow local network access if Chrome asks. Older firmware needs an update before this central page can reach all camera tools.</p>';
+    form.innerHTML = '<label id="hostedCameraChoiceField" hidden>Known camera<select id="hostedCameraChoice" aria-label="Known camera"></select></label><label id="hostedCameraAddressField">Camera address<input id="hostedCameraHost" type="text" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local" required></label><label id="hostedCameraPasswordField" hidden>Camera password<input id="hostedCameraPassword" type="password" autocomplete="off" maxlength="64"></label><button id="hostedCameraConnect" class="btn primary" type="submit">Connect camera</button><button id="hostedCameraUnlock" class="btn primary" type="button" hidden>Unlock camera</button><button id="hostedCameraDisconnect" class="btn" type="button" disabled>Disconnect</button><a id="hostedCameraOpenDevice" class="btn" target="_blank" rel="noopener" hidden>Open device page ↗</a><p id="hostedCameraState" role="status">Choose an identified camera or enter its network address. Native USB can carry video and network data; controls unlock once for this tab.</p>';
     document.body.prepend(form);
     const layout = () => document.documentElement.style.setProperty('--hosted-connection-height', Math.ceil(form.getBoundingClientRect().height) + 'px');
     if (root.ResizeObserver) new root.ResizeObserver(layout).observe(form);
     layout();
     const state = form.querySelector('#hostedCameraState'), button = form.querySelector('#hostedCameraConnect'), disconnect = form.querySelector('#hostedCameraDisconnect');
-    const host = form.querySelector('#hostedCameraHost'), direct = form.querySelector('#hostedCameraOpenDevice');
-    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'hostedCameraConnectionToggle'; connection.className = 'btn'; connection.textContent = 'Connection'; connection.hidden = true;
-    connection.setAttribute('aria-expanded', 'false'); form.append(connection);
-    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); };
-    host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
-    form.onsubmit = async (event) => {
-      event.preventDefault(); const input = form.querySelector('#hostedCameraPassword'), secret = input.value; input.value = '';
-      host.oninput();
-      button.disabled = true; state.classList.remove('bad'); state.textContent = 'Checking camera identity…'; disconnected();
-      try {
-        let found;
-        if (session.identity) { await session.signIn(secret); found = session.identity; }
-        else found = await session.connect(host.value, secret);
-        state.textContent = `${found.name || 'Camera'} · ${found.device_id.toUpperCase()} · ${session.secret ? 'signed in' : 'read-only; enter its password for controls'}`;
-        host.disabled = true; button.textContent = 'Sign in again'; disconnect.disabled = false; await connected(found);
-        form.classList.add('hosted-connected'); form.classList.remove('connection-open'); connection.hidden = false; connection.setAttribute('aria-expanded', 'false');
-      } catch (error) { state.textContent = error.message + ' If the browser blocks this connection, use the camera’s own page.'; state.classList.add('bad'); disconnect.disabled = true; }
-      finally { button.disabled = false; }
+    const host = form.querySelector('#hostedCameraHost'), direct = form.querySelector('#hostedCameraOpenDevice'), input = form.querySelector('#hostedCameraPassword');
+    const picker = form.querySelector('#hostedCameraChoice'), unlock = form.querySelector('#hostedCameraUnlock');
+    const routeField = document.createElement('label'); routeField.id = 'hostedCameraRouteField'; routeField.textContent = 'Connection';
+    const route = document.createElement('select'); route.id = 'hostedCameraRoute'; route.setAttribute('aria-label', 'Camera connection route');
+    for (const [value, label] of [['network', 'Network'], ['usb-network', 'USB network']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; route.append(option); }
+    routeField.append(route); form.insertBefore(routeField, form.querySelector('#hostedCameraAddressField'));
+    let choices = [], choicesKey = '', working = false, attemptedAccess = '';
+    const parent = (() => { try { return root.parent !== root && root.parent.location.origin === root.location.origin ? root.parent : null; } catch (_) { return null; } })();
+    const automatic = parent?.P4Controller?.consumeWiredAutoConnect?.(root) !== false;
+    const selected = () => choices.find((value) => value.id === picker.value);
+    function paint() {
+      const found = !!session.identity, expanded = form.classList.contains('connection-open'), asking = form.classList.contains('unlock-open');
+      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || !expanded;
+      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || !expanded;
+      routeField.hidden = !selected() || !expanded; route.disabled = working || found;
+      const usbChoice = selected()?.usbHost;
+      route.options[1].disabled = !usbChoice; route.options[1].textContent = usbChoice ? `USB network · ${usbChoice.replace(/^http:\/\//, '')}` : 'USB network unavailable';
+      form.querySelector('#hostedCameraPasswordField').hidden = !asking;
+      input.required = asking; input.disabled = working;
+      host.disabled = working || found || !!selected(); picker.disabled = working || found;
+      button.hidden = !asking && (found || !expanded); button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect board';
+      unlock.hidden = !found || !!session.secret || asking;
+      disconnect.disabled = working || !found; disconnect.hidden = !found;
+      connection.disabled = working;
+      form.classList.toggle('hosted-connected', found); layout();
+    }
+    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'cameraConnectBoard'; connection.className = 'btn primary'; connection.textContent = 'Connect board';
+    connection.setAttribute('aria-expanded', 'false'); connection.setAttribute('aria-controls', form.id); (document.querySelector('.bar .end') || form).append(connection);
+    connection.onclick = () => {
+      const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint();
+      if (open && !session.identity) (choices.length ? picker : host).focus();
     };
+    unlock.onclick = () => { form.classList.add('unlock-open'); paint(); input.focus(); };
+    host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
+    async function connect() {
+      if (working) return;
+      const choice = selected(), secret = input.value; input.value = '';
+      if (session.identity && choice && choice.id !== session.ownerId) { state.textContent = 'Disconnect before choosing another camera.'; state.classList.add('bad'); return; }
+      host.oninput();
+      working = true; paint(); state.classList.remove('bad'); state.textContent = 'Checking camera identity…'; disconnected();
+      try {
+        if (!session.identity) await session.connect(host.value, '', choice?.id || '');
+        else await session.identify(true);
+        if (secret) await session.signIn(secret);
+        else if (!session.secret && choice?.access?.valid()) {
+          attemptedAccess = `${choice.id}:${choice.access.epoch}:${choice.access.generation}`;
+          await session.borrowAccess(choice.access);
+        }
+        const found = session.identity;
+        session.route = session.secret && choice && route.value === 'usb-network' && choice.usbHost === session.host ? 'usb-network' : 'network';
+        state.textContent = `${found.name || 'Camera'} · ${found.device_id.toUpperCase()} · ${session.secret ? session.accessLease ? 'unlocked by USB sign-in' : 'unlocked for this tab' : 'connected · unlock for network preview and controls'}`;
+        await connected(found);
+        form.classList.remove('connection-open', 'unlock-open'); connection.hidden = false; connection.setAttribute('aria-expanded', 'false');
+      } catch (error) { state.textContent = error.message + ' If the browser blocks this connection, use the camera’s own page.'; state.classList.add('bad'); if (session.identity && !session.secret) form.classList.add('unlock-open'); }
+      finally { working = false; paint(); }
+    }
+    form.onsubmit = (event) => { event.preventDefault(); void connect(); };
+    const chooseAddress = () => { const choice = selected(); if (choice) host.value = route.value === 'usb-network' ? choice.usbHost : choice.host; host.oninput(); paint(); };
+    picker.onchange = chooseAddress; route.onchange = chooseAddress;
+    function refreshChoices() {
+      choices = (parent?.P4Controller?.cameraChoices?.() || parent?.P4Controller?.wiredCameras?.() || []).filter((value) => /^[0-9a-f]{12}$/.test(value.id || '') && !/^0+$/.test(value.id));
+      const key = JSON.stringify(choices.map(({id, name, usbHost}) => [id, name, usbHost]));
+      if (key !== choicesKey) {
+        const prior = picker.value; choicesKey = key; picker.replaceChildren();
+        const manual = document.createElement('option'); manual.value = ''; manual.textContent = 'Network address…'; picker.append(manual);
+        for (const choice of choices) { const option = document.createElement('option'); option.value = choice.id; option.textContent = `${choice.name || 'Camera'} · ${choice.id.toUpperCase()}`; picker.append(option); }
+        picker.value = choices.some((value) => value.id === prior) ? prior : '';
+      }
+      if (automatic && !working && !session.identity && !picker.value && !host.value && choices.length === 1) { picker.value = choices[0].id; host.value = choices[0].host; void connect(); }
+      else {
+        const choice = selected(), access = choice?.access, key = access && `${choice.id}:${access.epoch}:${access.generation}`;
+        if (!working && !session.secret && session.ownerId === choice?.id && access?.valid() && attemptedAccess !== key) void connect();
+      }
+      paint();
+    }
+    session.onAccessRevoked = (message) => { disconnected(); state.textContent = message; state.classList.add('bad'); form.classList.remove('unlock-open'); paint(); };
     disconnect.onclick = () => {
+      parent?.P4Controller?.pauseWiredAutoConnect?.(root);
       session.close(); disconnected(); disconnect.disabled = true; state.textContent = 'Camera disconnected.';
       // One primary per document: a fresh document owns the next camera's
       // calibration state, timers and in-flight callbacks. No credentials persist.
       root.location.reload();
     };
-    root.addEventListener('pagehide', () => session.close());
+    parent?.document.addEventListener('p4-workspacechange', refreshChoices);
+    root.addEventListener('pagehide', () => { parent?.document.removeEventListener('p4-workspacechange', refreshChoices); session.close(); });
+    refreshChoices();
   }
   return {hosted, localOrigin, cameraPath, identity, localFetch, EventStream, Session, session, request, events, image, download, mount, updates};
 });
