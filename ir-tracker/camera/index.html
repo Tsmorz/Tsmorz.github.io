@@ -7090,7 +7090,7 @@ if (cameraHosted) {
   else { root.HostedCameraLayout = api; if (root.P4_HOSTED_CAMERA) api.mount(root.document, root); }
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  const typeProperties = ['--sans', '--mono', '--type-body', '--type-button', '--type-nav', '--type-heading', '--type-label', '--type-mono', '--type-key-width', '--type-heading-width'];
+  const typeProperties = ['--sans', '--mono', '--type-body', '--type-pane', '--type-pane-compact', '--type-button', '--type-button-compact', '--type-toolbar', '--type-nav', '--type-heading', '--type-label', '--type-label-compact', '--type-switch', '--type-switch-compact', '--type-help', '--type-help-compact', '--type-mono', '--type-meter', '--type-key-width', '--type-heading-width', '--type-nav-width'];
   function headerIcon(kind) {
     const shape = kind === 'settings' ? '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>' : '<path d="M3 12h3l2-5 3 10 3-8 2 3h5"/>';
     return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"' + (kind === 'settings' ? '' : ' stroke-linejoin="round"') + ' aria-hidden="true">' + shape + '</svg>';
@@ -7151,18 +7151,20 @@ if (cameraHosted) {
     style.textContent = `
       .hosted-camera{--header-pressed-bg:rgba(255,95,31,.16);--header-pressed-ink:var(--text);--header-pressed-glow:transparent}
       .hosted-camera[data-theme=dark]{--header-pressed-bg:var(--sig);--header-pressed-ink:#1a0c04;--header-pressed-glow:rgba(255,106,43,.5)}
-      .hosted-camera body{display:flex;flex-direction:column;min-height:100dvh;font:var(--type-body,400 13.5px/1.5 var(--sans))}
+      .hosted-camera body{display:flex;flex-direction:column;min-height:100dvh;font:var(--type-body,400 13.5px/1.45 var(--sans))}
       .hosted-camera .bar{order:-2;min-height:42px;padding:6px 12px;gap:8px;flex-wrap:wrap;--bar-height:42px;position:sticky;top:0;z-index:5}
       .hosted-camera .brand{font-size:16px;gap:7px}.hosted-camera .brand svg{width:18px;height:22px}
       .hosted-camera .tabs{position:static;display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:2px;padding:0;border:0;background:transparent}
-      .hosted-camera .tab{flex:0 0 auto;height:30px;padding:5px 9px;border:0;box-shadow:none;font:var(--type-nav,600 11px/1.4 var(--sans));font-stretch:var(--type-key-width,88%);letter-spacing:.02em;text-transform:none;background:transparent}
-      .hosted-camera .label{font:var(--type-heading,650 11px/1.2 var(--sans));font-stretch:var(--type-heading-width,80%);letter-spacing:.09em}
-      .hosted-camera .ctl-h label,.hosted-camera .switch .txt{font:var(--type-label,400 12.5px/1.5 var(--sans))}
-      .hosted-camera code,.hosted-camera .mono,.hosted-camera .meter .v{font:var(--type-mono,500 11.5px/1.5 var(--mono))}
+      .hosted-camera .tab{flex:0 0 auto;height:30px;padding:5px 9px;border:0;box-shadow:none;font:var(--type-nav,650 11px/1.45 var(--sans));font-stretch:var(--type-nav-width,80%);letter-spacing:0;text-transform:uppercase;background:transparent}
+      .hosted-camera .label{font:var(--type-heading,650 11.5px/1.3 var(--sans));font-stretch:var(--type-heading-width,80%);letter-spacing:.08em}
+      .hosted-camera .ctl-h label{font:var(--type-label,400 13.5px/1.45 var(--sans))}
+      .hosted-camera .switch .txt{font:var(--type-switch,400 13.5px/1.3 var(--sans))}
+      .hosted-camera code,.hosted-camera .mono{font:var(--type-mono,500 11.5px var(--mono))}
+      .hosted-camera .meter .v{font:var(--type-meter,500 11px/1.45 var(--mono))}
       .hosted-camera .tab[aria-selected=true]{background:var(--inset);color:var(--sig);box-shadow:inset 0 -2px var(--sig)}
       .hosted-camera .tab .dot{top:6px;width:5px;height:5px}
       .hosted-camera .bar .end{gap:8px;margin-left:auto}
-      .hosted-camera .bar .end .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:29px;padding:4px 10px;border:1px solid var(--rule);border-radius:2px;background:var(--body);color:var(--text);font:var(--type-nav,600 11px/1.4 var(--sans));font-stretch:var(--type-key-width,88%);letter-spacing:.02em;box-shadow:inset 0 -2px 0 var(--key);transition:background-color .1s ease,transform .05s ease}
+      .hosted-camera .bar .end .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:29px;padding:4px 10px;border:1px solid var(--rule);border-radius:2px;background:var(--body);color:var(--text);font:var(--type-toolbar,600 11px/1.45 var(--sans));font-stretch:var(--type-key-width,88%);letter-spacing:.02em;box-shadow:inset 0 -2px 0 var(--key);transition:background-color .1s ease,transform .05s ease}
       .hosted-camera .bar .end .btn svg{width:13px;height:13px}
       .hosted-camera .bar .end .btn:hover:not(:disabled){background:var(--inset)}
       .hosted-camera .bar .end .btn:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 -1px 0 var(--key)}
@@ -7180,7 +7182,7 @@ if (cameraHosted) {
       .hosted-camera #hostedCameraConnection.hosted-connected:not(.connection-open):not(.unlock-open) p{order:-1}
       .hosted-camera #hostedCameraConnection.hosted-connected:not(.connection-open):not(.unlock-open) #hostedCameraOpenDevice{display:none}
       .hosted-camera #hostedCameraConnection label{font-size:11px}.hosted-camera #hostedCameraConnection input{min-height:31px;font-size:12px}
-      .hosted-camera .btn{border-radius:3px;font:var(--type-button,600 12px/1.4 var(--sans));font-stretch:var(--type-key-width,88%)}.hosted-camera #signin,.hosted-camera #signBtn{display:none!important}
+      .hosted-camera .btn{border-radius:3px;font:var(--type-button,600 12.5px/1.45 var(--sans));font-stretch:var(--type-key-width,88%)}.hosted-camera #signin,.hosted-camera #signBtn{display:none!important}
       .hosted-embedded .bar .brand,.hosted-embedded .bar .appearance,.hosted-embedded .bar .live{display:none}
       .hosted-camera:not(.hosted-embedded) .camera-workspace-action{display:none}
       @media(min-width:1000px) and (min-height:420px){
@@ -7190,12 +7192,13 @@ if (cameraHosted) {
         .hosted-compact .stage{flex:1;padding:10px;gap:8px;min-height:0}.hosted-compact .stage .vbox{aspect-ratio:auto}
         .hosted-compact .rail{min-height:0;border-left:1px solid var(--rule);border-top:0}
         .hosted-compact .panes{overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0}
-        .hosted-compact .pane{font:var(--type-body,400 13.5px/1.5 var(--sans))}.hosted-compact .group{padding:12px}
+        .hosted-compact .pane{font:var(--type-pane-compact,400 11.5px/1.45 var(--sans))}.hosted-compact .group{padding:12px}
         .hosted-compact .group-h{min-height:19px;margin-bottom:6px}
         .hosted-compact .ctl{margin:8px 0}.hosted-compact .ctl-h{margin-bottom:4px}
-        .hosted-compact .val,.hosted-compact .small,.hosted-compact p.help,.hosted-compact .msg{font-size:12px;line-height:1.5}
-        .hosted-compact .btn{min-height:29px;padding:4px 10px}
-        .hosted-compact .btns{gap:7px}.hosted-compact .switch{min-height:30px}
+        .hosted-compact .ctl-h label{font:var(--type-label-compact,400 11px/1.45 var(--sans))}
+        .hosted-compact .val,.hosted-compact .small,.hosted-compact p.help,.hosted-compact .msg{font:var(--type-help-compact,400 11px/1.45 var(--sans))}
+        .hosted-compact .btn{min-height:29px;padding:4px 10px;font:var(--type-button-compact,600 11px/1.45 var(--sans));font-stretch:var(--type-key-width,88%)}
+        .hosted-compact .btns{gap:7px}.hosted-compact .switch{min-height:30px}.hosted-compact .switch .txt{font:var(--type-switch-compact,400 11px/1.3 var(--sans))}
         .hosted-compact .strip{height:38px;min-height:38px;gap:10px;padding:0 10px;flex-wrap:nowrap}
         .hosted-compact .nums{gap:9px;font-size:12px}.hosted-compact .nums b{font-size:12px;min-width:5ch}
         .hosted-compact .pose-line{font-size:11px}.hosted-compact .pose-line.live-line{flex:1;text-align:right}

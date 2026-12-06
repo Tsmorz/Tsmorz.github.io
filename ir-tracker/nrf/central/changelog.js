@@ -13,7 +13,7 @@ export const CHANGELOG = [
     date: "2026-12-06",
     title: "Matching type and one Audio & voice panel",
     items: [
-      "Cameras and Controllers now use matching fonts, weights and spacing for navigation, controls, headings and readings. The camera workspace tab is named Cameras. Replay and Settings also share the Controllers icons and button styling.",
+      "The workspace follows the earlier Cameras typography, including its compact text and condensed navigation. Cameras and Controllers share matching fonts, weights and spacing. The camera workspace tab is named Cameras. Replay and Settings also share the Controllers icons and button styling.",
       "Audio & voice combines the microphone picker and voice commands in one panel. Choose no microphone, this computer, a P4 or a controller for camera recordings. Talk starts speech capture; spoken page commands have a separate opt-in.",
       "The Notes editor and its copy/export controls have been removed. Previously saved text is left untouched in browser storage.",
       "Cameras contains the same full settings as the device page over WiFi. USB-only controls keep their smaller settings panel; Updates handles firmware installation.",
