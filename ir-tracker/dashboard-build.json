@@ -1,6 +1,6 @@
 {
   "kind": "p4-ir-tracker-dashboard",
-  "revision": "961c1bb09f08b742a345dabaecbefdecdc12d556",
+  "revision": "2301b524b3bbf0e2eaf049febd00316c15c60457",
   "sources": {
     "camera": "tools/dashboard",
     "nrf": "nrf-controller/tools/dashboard",
@@ -8,7 +8,7 @@
   },
   "source_dirty": false,
   "files": {
-    "app.js": "5a532fa34d5dd5375cb9494013a2ca3c2d668375b40b03ed124d7776b001c348",
+    "app.js": "356277be4084897d2acd6fd7057feece2f0a82e9805aac7893c1fab47be92da9",
     "camera-audio-workspace.js": "fb8b0d4407e69bbd80f9cae89c61c4d4e8cc1e1b037ac946b349f1bf2e683b11",
     "camera-audio.js": "1f64bdf31eb5d8f5735cb376a567202b84df199ca3679e1dd505e85e2f61f245",
     "computer-audio-worklet.js": "badd184c55592f826276419e8996167da4d4c31ce34c93fc4f3e0bf9ea70ccc1",
@@ -24,11 +24,11 @@
     "fonts/archivo.woff2": "76de398bef7ca3b35679d5c7665d37e0d24add31af73b61b68fd355ec5da2ec0",
     "fonts/tracker-mono.woff2": "20063679435105a733b0c8ab5f58266c6b6f141b71029f6464cf4b37f9aaaa34",
     "icon.svg": "299adbf6d27cf73437d8ece6c8219cd02c81f4fe62aebb105ff02c78cf96e488",
-    "index.html": "4aa4b639b3d62b99dc1d48e3e231cd51f35fdb053c8dfc9203f382122d9b1a66",
+    "index.html": "9d58ea75dc2ec9e32ec2893edc519bd03413766acf457643ef32bf76a7228d83",
     "manifest.webmanifest": "85b3cd97ac54ab2688297d81bf1e648b0276331624f733f504016db91445df42",
     "nrf-workspace.js": "756ef519be0ee3f537a22e8a50c394c7dd9ca105fdd931e9182206c3a043e385",
     "page-cache.js": "742b464531bf5c96d211a33a1ef85831abbaa37946cba50b9485596228ecbbc9",
-    "preview.css": "8c59705dea43d3acee4756906a4239b6b523c38e030c05e754b653685fdbd04f",
+    "preview.css": "4c0c18bfe2c51f3bf693306645dd31fd5822b4cd415fd0577c97352d28cf0207",
     "serial.js": "008e050d02fa2aa9e3c80b3af8646945b366f22ef50b0554d0fd9f26e5a8561f",
     "stereo-session.js": "2a367b350ec93985ea371cbd0c2cd20957fe1605845cbd283848683833528c12",
     "stereo-workspace.js": "ac6ac999fc2d1524740b8c471992e78957f35fc78a743849346f78e4fcb20766",
@@ -163,7 +163,7 @@
     "stereo-rig.js": "13cd793de128c5e7541a1ddeb1ecaca674b7dff6b9ee6e38b186e5273ca14856",
     "stereo-target.js": "b34dab7bbb24307279f3dea7492dfd34ed4fedcd73598efe5be679eb85df6c65",
     "picture-view.js": "0b5d4d07b489531deddb51206311f5204187a7e29f0f33752f77795c2bb64da0",
-    "camera/index.html": "c7ce8e40d0e5bf3bc47f8b2d23ae6a2d6c27118a0bcf328dbf42f360d9249ec2",
+    "camera/index.html": "7507e8188703aeae135958b04462f79340cd8199ee465e8d890b6d704f993660",
     "camera/target.html": "66e1f73a25d44a7ce4c86efe2bc9f330c41be044a305e3025181b00c939644da",
     "camera/NOTICE.txt": "30945c666a18b537ccfeb33f7a10b1825cfc0452663bfc14a2b466d2714aca6d",
     "LICENSE.txt": "8d5f824c444f9f71d51ca92e3afaefd781af7c2627c52c8f13147e502ebb4a5d"

@@ -76,12 +76,14 @@
             <label class="select-label" for="webcamSelect"><span id="leftWebcamLabel">Webcam</span><select id="webcamSelect" aria-label="Left USB webcam"><option value="">Choose webcam…</option></select></label>
             <button type="button" class="button" id="connectWebcam">Connect webcam</button>
             <button type="button" class="button quiet preview-camera-rotate" id="rotateLeftWebcam" aria-label="Rotate left webcam 90° clockwise" disabled>↻ 90°</button>
+            <button type="button" class="button quiet preview-camera-mirror" id="mirrorLeftWebcam" aria-label="Mirror left webcam" aria-pressed="false" disabled>Mirror</button>
             <button type="button" class="button quiet preview-camera-stop" id="stopLeftWebcam" aria-label="Stop left webcam" disabled>Stop</button>
           </div>
           <div class="preview-camera-row" id="rightWebcamControls" hidden>
             <label class="select-label" for="webcamRightSelect"><span>Right</span><select id="webcamRightSelect" aria-label="Right USB webcam"><option value="">Choose webcam…</option></select></label>
             <button type="button" class="button" id="connectRightWebcam">Connect</button>
             <button type="button" class="button quiet preview-camera-rotate" id="rotateRightWebcam" aria-label="Rotate right webcam 90° clockwise" disabled>↻ 90°</button>
+            <button type="button" class="button quiet preview-camera-mirror" id="mirrorRightWebcam" aria-label="Mirror right webcam" aria-pressed="false" disabled>Mirror</button>
             <button type="button" class="button quiet preview-camera-stop" id="stopRightWebcam" aria-label="Stop right webcam" disabled>Stop</button>
           </div>
         </div>

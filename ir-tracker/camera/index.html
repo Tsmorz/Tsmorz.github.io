@@ -727,6 +727,8 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 6.5l5-5M1.5 11 11 1.5M1.8 14.2 14.2 1.8M5 14.5 14.5 5M9.5 14.5l5-5"/></svg></button>
           <button class="tool" id="tMirror" aria-label="Mirror the view" aria-pressed="false" title="Mirror the view, like a selfie camera: only this page, not the camera's data (M)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5v13M6 4 2.5 8 6 12zM10 4l3.5 4L10 12z"/></svg></button>
+          <button type="button" class="tool" id="tRotate" aria-label="Rotate the view 90° clockwise" title="Rotate the view 90° clockwise">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M12.5 6A5 5 0 1 0 13 10M9 6h4V2"/></svg></button>
           <button class="tool" id="tFull" aria-label="Full screen" aria-pressed="false" title="Full screen (F)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
         </div>
@@ -2561,16 +2563,7 @@ function renderSettings() {
   for (const el of $$('.pane [data-k]')) wire(el);
   for (const b of $$('[data-preset]')) b.onclick = () => focusMode(b.dataset.preset === 'start');
   for (const b of $$('[data-reset]')) b.onclick = () => resetGroup(b.dataset.reset);
-  if ($('#rotateView')) $('#rotateView').onclick = () => {
-    st.viewTurns = P4PictureView.normalize(st.viewTurns + 1);
-    try { localStorage.setItem('viewTurns', String(st.viewTurns)); } catch (_) {}
-    setPictureView(view, st.w, st.h);
-    setPictureView($('#view2'), SB.blobs?.w || 640, SB.blobs?.h || 400);
-    $('#viewRotation').textContent = `${st.viewTurns * 90}°`;
-    st.hover = null; SB.hover = null; $('#hudCursor').hidden = true;
-    if (st.calib) calibUI(st.calib);
-    redraw(); draw2(); drawStereoLinks();
-  };
+  if ($('#rotateView')) $('#rotateView').onclick = rotatePictureView;
   for (const s of st.S.settings) showValue(s.name, s.value);
   setCanEdit(st.canEdit);
   effective();
@@ -2723,7 +2716,23 @@ function setPictureView(el, width, height) {
   el.style.setProperty('--arn', String(w / h));
   el.style.setProperty('--view-turn', `${st.viewTurns * 90}deg`);
 }
+function viewRotationUI() {
+  if ($('#viewRotation')) $('#viewRotation').textContent = `${st.viewTurns * 90}°`;
+  $('#tRotate').title = `Rotate the view 90° clockwise · current ${st.viewTurns * 90}°`;
+}
+function rotatePictureView() {
+  st.viewTurns = P4PictureView.normalize(st.viewTurns + 1);
+  try { localStorage.setItem('viewTurns', String(st.viewTurns)); } catch (_) {}
+  setPictureView(view, st.w, st.h);
+  setPictureView($('#view2'), SB.blobs?.w || 640, SB.blobs?.h || 400);
+  viewRotationUI();
+  st.hover = null; SB.hover = null; $('#hudCursor').hidden = true;
+  if (st.calib) calibUI(st.calib);
+  redraw(); draw2(); drawStereoLinks();
+}
 setPictureView(view, st.w, st.h);
+$('#tRotate').onclick = rotatePictureView;
+viewRotationUI();
 let drawQueued = false;
 const redraw = () => { if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); } };
 // The calibration board as the camera found it in its latest picture:

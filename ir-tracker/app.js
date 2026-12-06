@@ -157,16 +157,21 @@
   function reviewUrl() { const url = new URL(location.href); if (url.searchParams.has('style')) url.searchParams.set('style', document.documentElement.dataset.style); if (url.searchParams.has('theme')) url.searchParams.set('theme', document.documentElement.dataset.theme); history.replaceState(null, '', url.href); }
   $('themeToggle').addEventListener('click', () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; saveAppearance('theme', theme); themeLabel(); reviewUrl(); }); themeLabel();
   const previewIds = {
-    left: {video: 'previewVideo', frame: 'viewfinder', cell: 'previewLeftCell', empty: 'previewEmpty', size: 'previewSize', rate: 'previewRate', select: 'webcamSelect', connect: 'connectWebcam', rotate: 'rotateLeftWebcam'},
-    right: {video: 'previewRightVideo', frame: 'viewfinderRight', cell: 'previewRightCell', empty: 'previewRightEmpty', size: 'previewRightSize', rate: 'previewRightRate', select: 'webcamRightSelect', connect: 'connectRightWebcam', rotate: 'rotateRightWebcam'}
+    left: {video: 'previewVideo', frame: 'viewfinder', cell: 'previewLeftCell', empty: 'previewEmpty', size: 'previewSize', rate: 'previewRate', select: 'webcamSelect', connect: 'connectWebcam', rotate: 'rotateLeftWebcam', mirror: 'mirrorLeftWebcam'},
+    right: {video: 'previewRightVideo', frame: 'viewfinderRight', cell: 'previewRightCell', empty: 'previewRightEmpty', size: 'previewRightSize', rate: 'previewRightRate', select: 'webcamRightSelect', connect: 'connectRightWebcam', rotate: 'rotateRightWebcam', mirror: 'mirrorRightWebcam'}
   };
-  const previewRotation = {};
+  const previewRotation = {}, previewMirror = {};
   for (const [side, ids] of Object.entries(previewIds)) {
-    let saved; try { saved = localStorage.getItem('p4-preview-rotation-' + side); } catch (_) {}
+    let saved; try { saved = localStorage.getItem('p4-preview-rotation-' + side); previewMirror[side] = localStorage.getItem('p4-preview-mirror-' + side) === '1'; } catch (_) {}
     previewRotation[side] = P4PictureView.normalize(Number(saved));
     $(ids.rotate).addEventListener('click', () => {
       previewRotation[side] = P4PictureView.normalize(previewRotation[side] + 1);
       try { localStorage.setItem('p4-preview-rotation-' + side, String(previewRotation[side])); } catch (_) {}
+      resizePreview();
+    });
+    $(ids.mirror).addEventListener('click', () => {
+      previewMirror[side] = !previewMirror[side];
+      try { localStorage.setItem('p4-preview-mirror-' + side, previewMirror[side] ? '1' : '0'); } catch (_) {}
       resizePreview();
     });
   }
@@ -200,6 +205,7 @@
       $(ids.connect).textContent = state.stream ? 'Reconnect' : state.phase === 'opening' ? 'Opening…' : stereo ? 'Connect' : 'Connect webcam';
       $(ids.connect).setAttribute('aria-label', `${state.stream ? 'Reconnect' : 'Connect'} ${side} webcam`);
       $(ids.rotate).disabled = !state.stream;
+      $(ids.mirror).disabled = !state.stream;
     }
     $('stopWebcam').hidden = !(live || pending); $('stopWebcam').textContent = stereo ? 'Stop both' : 'Stop';
     $('stopLeftWebcam').disabled = !webcams.state('left').stream && webcams.state('left').phase !== 'opening';
@@ -216,7 +222,10 @@
     for (const [side, ids] of Object.entries(previewIds)) {
       const turns = previewRotation[side];
       $(ids.frame).dataset.rotation = String(turns * 90);
+      $(ids.frame).dataset.mirrored = String(!!previewMirror[side]);
       $(ids.rotate).title = `Rotate ${side} webcam 90° clockwise · current ${turns * 90}°`;
+      $(ids.mirror).setAttribute('aria-pressed', String(!!previewMirror[side]));
+      $(ids.mirror).title = `Mirror ${side} webcam · only this view`;
       const stream = webcams.state(side).stream;
       if (!stream) continue;
       const video = $(ids.video), settings = stream.getVideoTracks()[0]?.getSettings?.() || {};
@@ -240,7 +249,7 @@
       if (width > 0 && height > 0 && frame.clientWidth > 0 && frame.clientHeight > 0) {
         const scale = Math.min(frame.clientWidth / displayWidth, frame.clientHeight / displayHeight);
         video.style.width = width * scale + 'px'; video.style.height = height * scale + 'px';
-        video.style.transform = `translate(-50%, -50%) rotate(${turns * 90}deg)`;
+        video.style.transform = `translate(-50%, -50%) rotate(${turns * 90}deg) scaleX(${previewMirror[side] ? -1 : 1})`;
       }
     }
   }
