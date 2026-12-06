@@ -8,6 +8,14 @@
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-controller-settings-scroll",
+    date: "2026-12-06",
+    title: "All controller settings in one place",
+    items: [
+      "The IR workspace shows controller settings together in one scrollable drawer. Scroll through every section while the heading and Close button stay in reach.",
+    ],
+  },
+  {
     id: "2026-12-06-imu-cross-axis",
     date: "2026-12-06",
     title: "IMU calibration measures how the sensor's axes cross",

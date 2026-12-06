@@ -134,6 +134,7 @@ function setSettingsOpen(open) {
   const top = document.querySelector("header").getBoundingClientRect().bottom;
   const offset = window.P4_CENTRAL_WORKSPACE ? document.body.getBoundingClientRect().top : 0;
   drawer.style.top = `${Math.max(0, top - offset)}px`;
+  drawer.style.maxHeight = window.P4_CENTRAL_WORKSPACE ? `${Math.max(0, innerHeight - top)}px` : "";
   drawer.hidden = !open;
   $("settings").setAttribute("aria-expanded", String(open));
 }

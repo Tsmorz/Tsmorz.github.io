@@ -29,10 +29,9 @@ body.central-nrf,:host(.central-nrf){position:relative;min-height:0;display:flex
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#device-health,:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#export-diagnostics{grid-column:1/-1;justify-self:start}
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#hardware-profile{grid-column:1}
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>details{grid-column:2;grid-row:3}
-:is([data-central-nrf],:host([data-central-nrf])) .drawer{position:absolute;overflow:hidden;width:min(520px,100vw)}
-.central-settings-choice{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:var(--panel);font-size:11px}
-.central-settings-choice select{width:65%;min-height:31px;font-size:11px}
-:is([data-central-nrf],:host([data-central-nrf])) .drawer>section{min-height:0;max-height:100%;overflow:auto;flex:1 1 auto;padding:14px}
+:is([data-central-workspace],:host([data-central-workspace])) .drawer{position:absolute;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;width:min(520px,100%)}
+:is([data-central-workspace],:host([data-central-workspace])) .drawer-head{position:sticky;top:0;z-index:1;flex:none}
+:is([data-central-workspace],:host([data-central-workspace])) .drawer>section{min-height:0;max-height:none;overflow:visible;flex:none;padding:14px}
 :is([data-central-nrf],:host([data-central-nrf])) main.replay{grid-template-rows:auto minmax(0,1fr)}
 :is([data-central-nrf],:host([data-central-nrf])) .replay-session{max-height:40%;overflow:auto}
 :is([data-central-nrf],:host([data-central-nrf])) .replay-signals{min-height:0}
