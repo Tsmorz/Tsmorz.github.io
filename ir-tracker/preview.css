@@ -1,6 +1,6 @@
 #viewfinder video{object-fit:contain}
 .viewfinder video{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);transform-origin:center}
-:root:not([data-theme=dark]) .viewfinder video{filter:invert(1)}
+:root:not([data-theme=dark]) .viewfinder.ir-camera video{filter:invert(1)}
 #viewfinder.has-video{aspect-ratio:var(--preview-aspect,8/5);min-height:0}
 #viewfinder:fullscreen{width:100%;height:100%;aspect-ratio:auto;background:var(--screen);border:0}
 #viewfinder::backdrop{background:var(--screen)}

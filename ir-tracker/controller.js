@@ -1,17 +1,29 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else {
     root.P4Controller = api;
     api.mount(root.document, root, {panelId: 'cameraToolsPanel', frameId: 'cameraToolsFrame', noticeId: 'cameraToolsState', linkId: 'cameraToolsStandalone', source: './camera/', label: 'camera', ready: '#hostedCameraConnect', permissions: 'clipboard-write; fullscreen', reportCamera: true});
   }
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+})(typeof globalThis === 'object' ? globalThis : this, function (root) {
   'use strict';
   let connection = null;
   let connectionHost = '';
   let connectionSession = null;
+  const manualConnections = new WeakSet();
+  function pauseWiredAutoConnect(child) { if (child && typeof child === 'object') manualConnections.add(child); }
+  function consumeWiredAutoConnect(child) { if (!manualConnections.has(child)) return true; manualConnections.delete(child); return false; }
   function cameraConnection() { return connection && {...connection}; }
   function cameraHost(deviceId) { return connection?.state === 'connected' && connection.deviceId === deviceId ? connectionHost : ''; }
+  function wiredCameras(workspace = root.P4Workspace) {
+    const choices = new Map();
+    for (const record of workspace?.cameras?.() || []) {
+      const camera = record.camera, state = camera?.state, id = state?.identity?.device_id;
+      if (state?.phase !== 'connected' || !camera.transport?.connected || !/^[0-9a-f]{12}$/.test(id || '') || /^0+$/.test(id)) continue;
+      choices.set(id, {id, name: String(state.identity.name || 'USB camera').slice(0, 64), host: `http://p4-ir-${id}.local`, access: camera.networkAccess?.() || null});
+    }
+    return [...choices.values()];
+  }
   function audioSession() {
     const session = connectionSession, current = connection;
     if (!session || current?.state !== 'connected') return null;
@@ -139,6 +151,7 @@
       notice.hidden = false;
       notice.textContent = `The ${label} could not load here. Open it separately to continue.`;
       notice.classList.add('bad');
+      standalone.hidden = false;
     }
     function loaded() {
       if (disposed || !started) return;
@@ -149,6 +162,7 @@
         // success because a browser finished loading an error response.
         if (!child?.querySelector(ready)) { failed(); return; }
         notice.hidden = true;
+        standalone.hidden = true;
         notice.classList.remove('bad');
         syncTheme(); resize(); publishCamera();
         if (reportCamera && !statusTimer) statusTimer = window.setInterval(publishCamera, 1000);
@@ -186,5 +200,5 @@
       }
     };
   }
-  return {mount, cameraConnection, cameraSnapshot, cameraHost, audioSession, controllerHealth, refreshControllerHealth, ControllerHealthCache};
+  return {mount, cameraConnection, cameraSnapshot, cameraHost, wiredCameras, pauseWiredAutoConnect, consumeWiredAutoConnect, audioSession, controllerHealth, refreshControllerHealth, ControllerHealthCache};
 });

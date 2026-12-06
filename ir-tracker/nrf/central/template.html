@@ -29,7 +29,10 @@
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 24px;align-content:start;margin:0;padding:0;border:0}
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#device-health,:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#export-diagnostics{grid-column:1/-1;justify-self:start}
 :is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>#hardware-profile{grid-column:1}
-:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>details{grid-column:2;grid-row:3}
+:is([data-central-nrf],:host([data-central-nrf])) .device-health-panel>.central-endurance{grid-column:2;grid-row:3}
+:is([data-central-workspace],:host([data-central-workspace])) .device-health-panel h3{margin:0 0 10px;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+:is([data-central-workspace],:host([data-central-workspace])) .central-endurance{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+:is([data-central-workspace],:host([data-central-workspace])) .hardware-profile-editor{min-width:0}
 :is([data-central-workspace],:host([data-central-workspace])) .drawer{position:absolute;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;width:min(520px,100%)}
 :is([data-central-workspace],:host([data-central-workspace])) .drawer-head{position:sticky;top:0;z-index:1;flex:none}
 :is([data-central-workspace],:host([data-central-workspace])) .drawer>section{min-height:0;max-height:none;overflow:visible;flex:none;padding:14px}
@@ -42,6 +45,7 @@
 :is([data-central-nrf],:host([data-central-nrf])) .plot.axis,:is([data-central-nrf],:host([data-central-nrf])) .plot.overview{flex:none}
 
 :is([data-central-workspace],:host([data-central-workspace])) header .title,:is([data-central-workspace],:host([data-central-workspace])) header #theme{display:none}
+@media(max-width:520px){:is([data-central-workspace],:host([data-central-workspace])) header{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}:is([data-central-workspace],:host([data-central-workspace])) header #settings{grid-area:1/1;justify-self:stretch}:is([data-central-workspace],:host([data-central-workspace])) header #replay-key{grid-area:1/2;justify-self:stretch}:is([data-central-workspace],:host([data-central-workspace])) header #connect{grid-area:1/3;justify-self:stretch}}
 
 /* The central Updates tab owns firmware work. Keep the same live controls,
    selected files and jobs while their host moves between workspace panels. */

@@ -3345,7 +3345,7 @@ initActuators({ getBoard: () => selected });
 initHaptics({ getBoard: () => selected, getBoards: () => boards.values() });
 initJoystick({ getBoard: () => selected });
 initIrLeds({ getBoard: () => selected, setStatus });
-initWhatsNew({ getBoards: () => [...boards.values()] });
+initWhatsNew({ getBoards: () => [...boards.values()], central: !!window.P4_CENTRAL_WORKSPACE });
 function showReplay(show) {
   if (show) $("panel-dialog").close(); // a session dropped on the page opens Replay from over it
   $("replay").hidden = !show;
@@ -3467,6 +3467,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
 
 
 profileEditor = bindProfileEditor($("hardware-profile"), {
+  expanded: !!window.P4_CENTRAL_WORKSPACE,
   save: async (profile, key) => {
     const board = boards.get(key);
     if (!board?.connected || board !== selected) throw Error("The selected board changed; reopen its profile");

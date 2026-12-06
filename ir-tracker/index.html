@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="stereo.css">
   <link rel="stylesheet" href="voice.css">
   <link rel="stylesheet" href="controller-health.css">
+  <link rel="stylesheet" href="workspace-news.css">
   <script src="theme.js"></script>
   <script defer src="serial.js"></script>
   <script defer src="webcams.js"></script>
@@ -42,6 +43,7 @@
   <script defer src="voice-notes.js"></script>
   <script defer src="computer-audio.js"></script>
   <script defer src="voice-workspace.js"></script>
+  <script defer src="workspace-news.js"></script>
 </head>
 <body class="dashboard-page">
   <header class="topbar">
@@ -52,7 +54,7 @@
       <button type="button" class="workspace-tab" id="nrfTab" role="tab" aria-selected="false" aria-controls="nrfPanel" tabindex="-1">Controllers</button>
       <button type="button" class="workspace-tab" id="updatesTab" role="tab" aria-selected="false" aria-controls="updatesPanel" tabindex="-1">Updates</button>
     </nav>
-    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
+    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet" id="whats-new-key" popovertarget="whats-new">What's new</button><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
   </header>
   <main>
     <section id="workspacePanel" role="tabpanel" aria-labelledby="workspaceTab">
@@ -117,7 +119,7 @@
 
     </section>
     <section id="cameraToolsPanel" class="controller-panel" role="tabpanel" aria-labelledby="cameraToolsTab" hidden>
-      <div class="controller-toolbar"><h2>Camera calibration &amp; settings</h2><a id="cameraToolsStandalone" href="./camera/" target="_blank" rel="noopener">Open in its own tab ↗</a></div>
+      <a id="cameraToolsStandalone" href="./camera/" target="_blank" rel="noopener" hidden>Open camera separately ↗</a>
       <p id="cameraToolsState" class="message" role="status">Opening camera…</p>
       <div class="controller-frame-wrap"><iframe id="cameraToolsFrame" title="Camera dashboard and calibration tools" allow="clipboard-write; fullscreen"></iframe></div>
     </section>
@@ -163,6 +165,7 @@
     </section>
   </main>
   <dialog id="stereoDialog" class="stereo-dialog" aria-labelledby="stereoHeading"></dialog>
+  <div id="whats-new" class="workspace-news" popover aria-labelledby="workspaceNewsTitle"><div class="workspace-news-heading"><h2 id="workspaceNewsTitle">What's new</h2><button type="button" class="button quiet" popovertarget="whats-new" popovertargetaction="hide" aria-label="Close what's new">×</button></div><p id="workspaceNewsState" role="status">Loading changes…</p><ol class="whats-new-list" id="whats-new-list"></ol></div>
   <footer><span>P4 IR TRACKER <span class="footer-dot">·</span> LOCAL DEVICE CONNECTIONS</span><div class="footer-links"><a href="https://github.com/Tsmorz/esp32-p4-ir-tracker" target="_blank" rel="noopener">Source &amp; firmware ↗</a></div></footer>
   <noscript><p class="notice error">Enable JavaScript to connect your camera.</p></noscript>
 </body>

@@ -8,6 +8,17 @@
 
 export const CHANGELOG = [
   {
+    id: "2026-12-06-workspace-previews-health-and-news",
+    date: "2026-12-06",
+    title: "Camera views and a clearer workspace",
+    items: [
+      "Camera has a 90° clockwise rotate button beside Mirror. Choosing a camera in View opens its preview right away, with separate mirror and rotation choices for each camera.",
+      "P4 IR camera views use a negative picture in the light theme and the normal picture in dark. Regular webcams keep their natural colors.",
+      "Device health shows the complete hardware profile and endurance test without opening extra sections. Controller settings stay together in one scrollable drawer.",
+      "What's new is in the workspace header, so the same camera and controller changes are available from every tab.",
+    ],
+  },
+  {
     id: "2026-12-06-controller-settings-scroll",
     date: "2026-12-06",
     title: "All controller settings in one place",

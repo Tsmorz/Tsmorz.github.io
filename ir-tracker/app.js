@@ -198,6 +198,8 @@
       }
       video.hidden = !state.stream; $(ids.empty).hidden = !!state.stream;
       frame.classList.toggle('has-video', !!state.stream);
+      const device = [...$(ids.select).options].find((option) => option.value === (settings.deviceId || state.requested));
+      frame.classList.toggle('ir-camera', !!state.stream && P4Webcams.isInfraredCamera(track?.label || device?.textContent));
       if (!state.stream) { frame.style.removeProperty('--preview-aspect'); frame.style.removeProperty('--preview-native-aspect'); frame.style.removeProperty('--preview-width'); frame.style.removeProperty('--preview-height'); }
       $(ids.size).textContent = settings.width && settings.height ? `${settings.width} × ${settings.height}` : side === 'right' ? 'RIGHT CAMERA' : 'USB WEBCAM';
       $(ids.rate).textContent = state.phase === 'opening' ? 'OPENING…' : state.stream ? (Number.isFinite(settings.frameRate) ? `${settings.frameRate.toFixed(0)} FPS REQUESTED` : 'LIVE VIDEO') : side === 'right' ? 'NOT CONNECTED' : 'MJPEG';
@@ -284,7 +286,7 @@
   $('connectWebcam').addEventListener('click', () => { void startVideo('left'); }); $('stopWebcam').addEventListener('click', stopVideo);
   $('stopLeftWebcam').addEventListener('click', () => webcams.stop('left'));
   $('connectRightWebcam').addEventListener('click', () => { void startVideo('right'); }); $('stopRightWebcam').addEventListener('click', () => webcams.stop('right'));
-  for (const [side, ids] of Object.entries(previewIds)) $(ids.select).addEventListener('change', () => { if (!$(ids.select).value) webcams.stop(side); else if (webcams.state(side).stream || webcams.state(side).phase === 'opening') void startVideo(side); });
+  for (const [side, ids] of Object.entries(previewIds)) $(ids.select).addEventListener('change', () => { if (!$(ids.select).value) webcams.stop(side); else void startVideo(side); });
   $('previewMode').addEventListener('change', () => {
     const stereo = stereoPreview();
     $('previewStage').classList.toggle('is-stereo', stereo); $('previewStage').closest('.preview-panel').classList.toggle('stereo-preview', stereo);

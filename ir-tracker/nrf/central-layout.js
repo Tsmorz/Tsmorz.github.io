@@ -15,6 +15,16 @@ export function selectCentralView(panels, views, name) {
   return found[0];
 }
 
+export function expandHealthDisclosure(document, disclosure, className) {
+  if (!disclosure) return null;
+  const summary = disclosure.querySelector(":scope > summary"), panel = document.createElement("div");
+  panel.className = className;
+  const heading = document.createElement("h3"); heading.textContent = summary?.textContent || "";
+  panel.append(heading, ...[...disclosure.childNodes].filter((node) => node !== summary));
+  disclosure.replaceWith(panel);
+  return panel;
+}
+
 export function initCentralLayout(document, window) {
   if (!window?.P4_CENTRAL_WORKSPACE) return null;
   const root = document.documentElement, body = document.body;
@@ -23,6 +33,7 @@ export function initCentralLayout(document, window) {
   const health = document.querySelector(".device-health-panel"), top = document.querySelector(".top-row");
   if (!main || !header || !drawer || !record || !health || !top) return null;
   root.setAttribute("data-central-workspace", "");
+  expandHealthDisclosure(document, document.getElementById("endurance-start")?.closest("details"), "central-endurance");
   const recordSlot = document.createComment("central recording control"), healthSlot = document.createComment("central device health");
   record.before(recordSlot); health.before(healthSlot);
   const healthSection = document.createElement("section"); healthSection.className = "central-health-section";

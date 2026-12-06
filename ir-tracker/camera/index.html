@@ -87,7 +87,7 @@
   }
   class Session {
     constructor({fetcher = root.fetch, now = () => Date.now()} = {}) {
-      this.fetcher = fetcher.bind(root); this.now = now; this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.epoch = 0; this.identifying = null; this.controllers = new Set(); this.assets = new Map(); this.ownerHost = ''; this.ownerId = '';
+      this.fetcher = fetcher.bind(root); this.now = now; this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.epoch = 0; this.authGeneration = 0; this.borrowing = null; this.identifying = null; this.controllers = new Set(); this.assets = new Map(); this.ownerHost = ''; this.ownerId = ''; this.accessLease = null; this.accessTimer = null; this.onAccessRevoked = null;
     }
     async identify(force = false) {
       if (!this.host) throw new Error('Connect a camera over WiFi first.');
@@ -109,8 +109,21 @@
       try { return await work; } finally { if (this.identifying === work) this.identifying = null; }
     }
     async request(path, options = {}) {
+      this.checkAccess();
+      const generation = this.authGeneration;
+      const {authority, ...requestOptions} = options;
+      const checkAuthority = () => {
+        if (authority && (!authority.valid() || this.identity?.device_id !== authority.id || this.ownerId !== authority.id)) {
+          if (generation === this.authGeneration) this.secret = '';
+          throw new Error('The USB camera connection changed while unlocking.');
+        }
+      };
+      checkAuthority();
       path = cameraPath(path); const epoch = this.epoch;
-      await this.identify(); if (epoch !== this.epoch) throw new Error('The camera connection changed.');
+      await this.identify(); if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera connection or sign-in changed.');
+      this.checkAccess();
+      checkAuthority();
+      const sentSecret = this.secret;
       const headers = new Headers(options.headers || {}); headers.delete('X-Token');
       if (this.secret) headers.set('X-Token', this.secret);
       const controller = new AbortController(), abort = () => controller.abort();
@@ -119,36 +132,72 @@
       const timer = options.stream ? null : setTimeout(abort, 15000);
       const cleanup = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); this.controllers.delete(controller); };
       try {
-        const response = await this.fetcher(this.host + path, {...options, headers, signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
-        if (epoch !== this.epoch) throw new Error('The camera connection changed.');
-        if (response.status === 401) this.secret = '';
+        const response = await this.fetcher(this.host + path, {...requestOptions, headers, signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
+        if (epoch !== this.epoch || generation !== this.authGeneration) { controller.abort(); throw new Error('The camera connection or sign-in changed.'); }
+        if (response.status === 401 && generation === this.authGeneration && sentSecret === this.secret) { this.secret = ''; if (this.accessLease) this.revokeAccess('Unlock the camera to continue.'); }
         if (!response.body) { cleanup(); return response; }
         const reader = response.body.getReader(); let ended = false;
+        const current = () => epoch === this.epoch && generation === this.authGeneration;
         const finish = () => { if (!ended) { ended = true; cleanup(); reader.releaseLock(); } };
         const body = new ReadableStream({
-          async pull(out) { try { const next = await reader.read(); if (next.done) { out.close(); finish(); } else out.enqueue(next.value); } catch (error) { out.error(error); finish(); } },
+          async pull(out) { try { const next = await reader.read(); if (!current()) { controller.abort(); await reader.cancel(); throw new Error('The camera connection or sign-in changed.'); } if (next.done) { out.close(); finish(); } else out.enqueue(next.value); } catch (error) { out.error(error); finish(); } },
           async cancel(reason) { controller.abort(); try { await reader.cancel(reason); } finally { finish(); } }
         });
         return new Response(body, {status: response.status, statusText: response.statusText, headers: response.headers});
       } catch (error) { cleanup(); throw error; }
     }
-    async connect(host, secret = '') {
+    async connect(host, secret = '', expectedId = '') {
       const origin = localOrigin(host); password(secret);
+      if (expectedId && !/^[0-9a-f]{12}$/.test(expectedId)) throw new Error('Choose a connected USB camera.');
       if (this.ownerHost && origin !== this.ownerHost) throw new Error('Disconnect before choosing another camera.');
       this.close(); this.host = origin;
       const epoch = this.epoch;
-      try { await this.identify(true); if (secret) await this.signIn(secret); this.ownerHost = origin; this.ownerId = this.identity.device_id; return this.identity; }
+      try { await this.identify(true); if (expectedId && this.identity.device_id !== expectedId) throw new Error('The network address does not match the connected USB camera.'); if (secret) await this.signIn(secret); this.ownerHost = origin; this.ownerId = this.identity.device_id; return this.identity; }
       catch (error) { if (epoch === this.epoch) this.close(); throw error; }
     }
-    async signIn(secret) {
+    async signIn(secret, authority = null) {
       password(secret); if (!secret) throw new Error('Enter the camera password.');
+      if (authority && !authority.valid()) throw new Error('The USB camera connection changed while unlocking.');
+      if (!authority) this.borrowing = null;
+      const generation = ++this.authGeneration;
+      this.releaseAccess(); this.secret = '';
       const epoch = this.epoch;
-      await this.identify(true); if (epoch !== this.epoch) throw new Error('The camera connection changed.'); this.secret = secret;
+      await this.identify(true); if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera connection changed.');
+      if (authority && (!authority.valid() || this.identity?.device_id !== authority.id || this.ownerId !== authority.id)) throw new Error('The USB camera connection changed while unlocking.');
+      this.secret = secret;
       try {
-        const response = await this.request('/status'); const status = await response.json();
+        const response = await this.request('/status', {authority}); const status = await response.json();
+        if (epoch !== this.epoch || generation !== this.authGeneration) throw new Error('The camera sign-in changed.');
         if (!response.ok || status.signed_in !== true) throw new Error('The camera did not accept this password.');
         return status;
-      } catch (error) { if (epoch === this.epoch) this.secret = ''; throw error; }
+      } catch (error) { if (epoch === this.epoch && generation === this.authGeneration) this.secret = ''; throw error; }
+    }
+    async borrowAccess(access) {
+      if (!access?.valid?.() || !/^[0-9a-f]{12}$/.test(access.id || '')) throw new Error('The USB camera sign-in expired. Unlock the camera again.');
+      const epoch = this.epoch, attempt = {}; this.borrowing = attempt; ++this.authGeneration;
+      const current = () => this.epoch === epoch && this.borrowing === attempt;
+      this.releaseAccess(); this.secret = '';
+      try {
+        await this.identify(true);
+        if (!current() || this.identity?.device_id !== access.id || this.ownerId !== access.id) throw new Error('The network address does not match the connected USB camera.');
+        await access.unlock(this, current);
+        if (!current() || !access.valid() || !this.secret) throw new Error('The USB camera connection changed while unlocking.');
+        this.accessLease = access;
+        this.accessTimer = setInterval(() => { if (!access.valid()) this.revokeAccess('The USB camera sign-in ended. Unlock the camera to continue.'); }, 1000);
+        this.accessTimer.unref?.();
+      } catch (error) { if (current()) { access.revoke?.(); this.secret = ''; this.releaseAccess(); } throw error; }
+      finally { if (this.borrowing === attempt) this.borrowing = null; }
+    }
+    releaseAccess() { clearInterval(this.accessTimer); this.accessTimer = null; this.accessLease = null; }
+    checkAccess() {
+      if (this.accessLease && !this.accessLease.valid()) {
+        const message = 'The USB camera sign-in ended. Unlock the camera to continue.';
+        this.revokeAccess(message); throw new Error(message);
+      }
+    }
+    revokeAccess(message) {
+      ++this.authGeneration;
+      this.accessLease?.revoke?.(); this.releaseAccess(); this.secret = ''; this.cancelRequests(); this.onAccessRevoked?.(message);
     }
     events(path = '/events') { return new EventStream(this.request.bind(this), path); }
     async image(element, path) {
@@ -184,10 +233,15 @@
       })();
       return stop;
     }
-    close() {
+    cancelRequests() {
+      this.borrowing = null;
       ++this.epoch; for (const controller of this.controllers) controller.abort(); this.controllers.clear();
       for (const [element, value] of this.assets) if (value.url) { URL.revokeObjectURL(value.url); if (element.getAttribute?.('src') === value.url) element.removeAttribute('src'); } this.assets.clear();
-      this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.identifying = null;
+      this.identifying = null;
+    }
+    close() {
+      this.releaseAccess(); this.cancelRequests();
+      this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0;
     }
   }
   const session = new Session();
@@ -206,41 +260,88 @@
   function mount({connected = () => {}, disconnected = () => {}} = {}) {
     if (!hosted || !root.document || root.document.getElementById('hostedCameraConnection')) return;
     const document = root.document, style = document.createElement('style');
-    style.textContent = '#hostedCameraConnection{position:relative;z-index:4;padding:12px 16px;border-bottom:1px solid var(--rule,#b4aea1);background:var(--body,#f4f2ec);display:flex;align-items:end;gap:12px;flex-wrap:wrap}#hostedCameraConnection label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2,#46433c)}#hostedCameraConnection input{width:230px;max-width:100%;min-height:32px}#hostedCameraConnection p{flex-basis:100%;margin:0;font:500 11px var(--mono,monospace);color:var(--muted,#6a655b)}#hostedCameraConnection p.bad{color:var(--red,#b8322a)}@media(min-width:981px)and(min-height:541px){#hostedCameraConnection~.deck{height:calc(100dvh - var(--bar-height) - var(--hosted-connection-height,0px))}}@media(max-width:600px){#hostedCameraConnection label{flex:1;min-width:180px}#hostedCameraConnection input{width:100%}}';
+    style.textContent = '#hostedCameraConnection{position:relative;z-index:4;padding:10px 12px;border-bottom:1px solid var(--rule,#b4aea1);background:var(--body,#f4f2ec);display:flex;align-items:end;gap:8px;flex-wrap:wrap}#hostedCameraConnection label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2,#46433c)}#hostedCameraConnection :is(input,select){width:230px;max-width:100%;min-height:32px}#hostedCameraConnection p{flex-basis:100%;margin:0;font:500 11px var(--mono,monospace);color:var(--muted,#6a655b)}#hostedCameraConnection p.bad{color:var(--red,#b8322a)}@media(min-width:981px)and(min-height:541px){#hostedCameraConnection~.deck{height:calc(100dvh - var(--bar-height) - var(--hosted-connection-height,0px))}}@media(max-width:600px){#hostedCameraConnection label{flex:1;min-width:180px}#hostedCameraConnection :is(input,select){width:100%}}';
     document.head.append(style);
     const form = document.createElement('form'); form.id = 'hostedCameraConnection';
-    form.innerHTML = '<label>Camera address<input id="hostedCameraHost" type="text" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local" required></label><label>Camera password<input id="hostedCameraPassword" type="password" autocomplete="off" maxlength="64"></label><button id="hostedCameraConnect" class="btn primary" type="submit">Connect over WiFi</button><button id="hostedCameraDisconnect" class="btn" type="button" disabled>Disconnect</button><a id="hostedCameraOpenDevice" class="btn" target="_blank" rel="noopener" hidden>Open device page ↗</a><p id="hostedCameraState" role="status">Connect a camera on your local network. Allow local network access if Chrome asks. Older firmware needs an update before this central page can reach all camera tools.</p>';
+    form.innerHTML = '<label id="hostedCameraChoiceField" hidden>Connected camera<select id="hostedCameraChoice" aria-label="Connected USB camera"></select></label><label id="hostedCameraAddressField">Camera address<input id="hostedCameraHost" type="text" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local" required></label><label id="hostedCameraPasswordField" hidden>Camera password<input id="hostedCameraPassword" type="password" autocomplete="off" maxlength="64"></label><button id="hostedCameraConnect" class="btn primary" type="submit">Connect camera</button><button id="hostedCameraUnlock" class="btn primary" type="button" hidden>Unlock camera</button><button id="hostedCameraDisconnect" class="btn" type="button" disabled>Disconnect</button><a id="hostedCameraOpenDevice" class="btn" target="_blank" rel="noopener" hidden>Open device page ↗</a><p id="hostedCameraState" role="status">Choose an already connected USB camera or enter its network address. USB video opens in View; network preview and camera controls unlock once for this tab.</p>';
     document.body.prepend(form);
     const layout = () => document.documentElement.style.setProperty('--hosted-connection-height', Math.ceil(form.getBoundingClientRect().height) + 'px');
     if (root.ResizeObserver) new root.ResizeObserver(layout).observe(form);
     layout();
     const state = form.querySelector('#hostedCameraState'), button = form.querySelector('#hostedCameraConnect'), disconnect = form.querySelector('#hostedCameraDisconnect');
-    const host = form.querySelector('#hostedCameraHost'), direct = form.querySelector('#hostedCameraOpenDevice');
+    const host = form.querySelector('#hostedCameraHost'), direct = form.querySelector('#hostedCameraOpenDevice'), input = form.querySelector('#hostedCameraPassword');
+    const picker = form.querySelector('#hostedCameraChoice'), unlock = form.querySelector('#hostedCameraUnlock');
+    let choices = [], choicesKey = '', working = false, attemptedAccess = '';
+    const parent = (() => { try { return root.parent !== root && root.parent.location.origin === root.location.origin ? root.parent : null; } catch (_) { return null; } })();
+    const automatic = parent?.P4Controller?.consumeWiredAutoConnect?.(root) !== false;
+    const selected = () => choices.find((value) => value.id === picker.value);
+    function paint() {
+      const found = !!session.identity, expanded = form.classList.contains('connection-open'), asking = form.classList.contains('unlock-open');
+      form.querySelector('#hostedCameraChoiceField').hidden = !choices.length || found && !expanded;
+      form.querySelector('#hostedCameraAddressField').hidden = !!selected() || found && !expanded;
+      form.querySelector('#hostedCameraPasswordField').hidden = !asking;
+      input.required = asking; input.disabled = working;
+      host.disabled = working || found || !!selected(); picker.disabled = working || found;
+      button.hidden = found && !asking; button.disabled = working; button.textContent = asking ? 'Unlock camera' : 'Connect camera';
+      unlock.hidden = !found || !!session.secret || asking;
+      disconnect.disabled = working || !found;
+      form.classList.toggle('hosted-connected', found); layout();
+    }
     const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'hostedCameraConnectionToggle'; connection.className = 'btn'; connection.textContent = 'Connection'; connection.hidden = true;
     connection.setAttribute('aria-expanded', 'false'); form.append(connection);
-    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); };
+    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); paint(); };
+    unlock.onclick = () => { form.classList.add('unlock-open'); paint(); input.focus(); };
     host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
-    form.onsubmit = async (event) => {
-      event.preventDefault(); const input = form.querySelector('#hostedCameraPassword'), secret = input.value; input.value = '';
+    async function connect() {
+      if (working) return;
+      const choice = selected(), secret = input.value; input.value = '';
+      if (session.identity && choice && choice.id !== session.ownerId) { state.textContent = 'Disconnect before choosing another camera.'; state.classList.add('bad'); return; }
       host.oninput();
-      button.disabled = true; state.classList.remove('bad'); state.textContent = 'Checking camera identity…'; disconnected();
+      working = true; paint(); state.classList.remove('bad'); state.textContent = 'Checking camera identity…'; disconnected();
       try {
-        let found;
-        if (session.identity) { await session.signIn(secret); found = session.identity; }
-        else found = await session.connect(host.value, secret);
-        state.textContent = `${found.name || 'Camera'} · ${found.device_id.toUpperCase()} · ${session.secret ? 'signed in' : 'read-only; enter its password for controls'}`;
-        host.disabled = true; button.textContent = 'Sign in again'; disconnect.disabled = false; await connected(found);
-        form.classList.add('hosted-connected'); form.classList.remove('connection-open'); connection.hidden = false; connection.setAttribute('aria-expanded', 'false');
-      } catch (error) { state.textContent = error.message + ' If the browser blocks this connection, use the camera’s own page.'; state.classList.add('bad'); disconnect.disabled = true; }
-      finally { button.disabled = false; }
-    };
+        if (!session.identity) await session.connect(host.value, '', choice?.id || '');
+        else await session.identify(true);
+        if (secret) await session.signIn(secret);
+        else if (!session.secret && choice?.access?.valid()) {
+          attemptedAccess = `${choice.id}:${choice.access.epoch}:${choice.access.generation}`;
+          await session.borrowAccess(choice.access);
+        }
+        const found = session.identity;
+        state.textContent = `${found.name || 'Camera'} · ${found.device_id.toUpperCase()} · ${session.secret ? session.accessLease ? 'unlocked by USB sign-in' : 'unlocked for this tab' : 'connected · unlock for network preview and controls'}`;
+        await connected(found);
+        form.classList.remove('connection-open', 'unlock-open'); connection.hidden = false; connection.setAttribute('aria-expanded', 'false');
+      } catch (error) { state.textContent = error.message + ' If the browser blocks this connection, use the camera’s own page.'; state.classList.add('bad'); if (session.identity && !session.secret) form.classList.add('unlock-open'); }
+      finally { working = false; paint(); }
+    }
+    form.onsubmit = (event) => { event.preventDefault(); void connect(); };
+    picker.onchange = () => { const choice = selected(); if (choice) { host.value = choice.host; void connect(); } else paint(); };
+    function refreshChoices() {
+      choices = (parent?.P4Controller?.wiredCameras?.() || []).filter((value) => /^[0-9a-f]{12}$/.test(value.id || '') && !/^0+$/.test(value.id));
+      const key = JSON.stringify(choices.map(({id, name}) => [id, name]));
+      if (key !== choicesKey) {
+        const prior = picker.value; choicesKey = key; picker.replaceChildren();
+        const manual = document.createElement('option'); manual.value = ''; manual.textContent = 'Network address…'; picker.append(manual);
+        for (const choice of choices) { const option = document.createElement('option'); option.value = choice.id; option.textContent = `${choice.name || 'USB camera'} · ${choice.id.toUpperCase()}`; picker.append(option); }
+        picker.value = choices.some((value) => value.id === prior) ? prior : '';
+      }
+      if (automatic && !working && !session.identity && !picker.value && !host.value && choices.length === 1) { picker.value = choices[0].id; host.value = choices[0].host; void connect(); }
+      else {
+        const choice = selected(), access = choice?.access, key = access && `${choice.id}:${access.epoch}:${access.generation}`;
+        if (!working && !session.secret && session.ownerId === choice?.id && access?.valid() && attemptedAccess !== key) void connect();
+      }
+      paint();
+    }
+    session.onAccessRevoked = (message) => { disconnected(); state.textContent = message; state.classList.add('bad'); form.classList.remove('unlock-open'); paint(); };
     disconnect.onclick = () => {
+      parent?.P4Controller?.pauseWiredAutoConnect?.(root);
       session.close(); disconnected(); disconnect.disabled = true; state.textContent = 'Camera disconnected.';
       // One primary per document: a fresh document owns the next camera's
       // calibration state, timers and in-flight callbacks. No credentials persist.
       root.location.reload();
     };
-    root.addEventListener('pagehide', () => session.close());
+    parent?.document.addEventListener('p4-workspacechange', refreshChoices);
+    root.addEventListener('pagehide', () => { parent?.document.removeEventListener('p4-workspacechange', refreshChoices); session.close(); });
+    refreshChoices();
   }
   return {hosted, localOrigin, cameraPath, identity, localFetch, EventStream, Session, session, request, events, image, download, mount, updates};
 });
@@ -6955,166 +7056,66 @@ if (cameraHosted) {
   else { root.HostedCameraLayout = api; if (root.P4_HOSTED_CAMERA) api.mount(root.document, root); }
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  function pages(heights, available) {
-    const result = []; let page = [], used = 0;
-    heights.forEach((height, index) => {
-      if (page.length && used + height > available) { result.push(page); page = []; used = 0; }
-      page.push(index); used += height;
-    });
-    if (page.length) result.push(page);
-    return result.length ? result : [[]];
-  }
   function mount(document, window) {
     const panes = document.querySelector('.panes'), rail = document.querySelector('.rail');
-    if (!panes || !rail) return null;
+    const bar = document.querySelector('.bar'), tabs = document.querySelector('.tabs');
+    const scope = document.querySelector('.scope'), meters = document.querySelector('.meters');
+    if (!panes || !rail || !bar || !tabs || !scope || !meters) return null;
+    const tabSlot = document.createComment('camera control tabs'), meterSlot = document.createComment('camera readouts');
+    tabs.before(tabSlot); meters.before(meterSlot);
+    bar.prepend(tabs); scope.prepend(meters);
+    const root = document.documentElement;
+    root.classList.add('hosted-camera');
+    try { root.classList.toggle('hosted-embedded', window.parent !== window && window.parent.location.origin === window.location.origin); } catch (_) {}
     const style = document.createElement('style');
     style.textContent = `
-      .hosted-control-nav,#hostedCameraConnectionToggle{display:none}
-      @media (min-width:900px) and (min-height:440px){
+      .hosted-camera body{display:flex;flex-direction:column;min-height:100dvh}
+      .hosted-camera .bar{order:-2;min-height:42px;padding:6px 12px;gap:8px;flex-wrap:wrap;--bar-height:42px;position:sticky;top:0;z-index:5}
+      .hosted-camera .brand{font-size:16px;gap:7px}.hosted-camera .brand svg{width:18px;height:22px}
+      .hosted-camera .tabs{position:static;display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:2px;padding:0;border:0;background:transparent}
+      .hosted-camera .tab{flex:0 0 auto;height:30px;padding:5px 9px;border:0;box-shadow:none;font-size:11px;letter-spacing:0;background:transparent}
+      .hosted-camera .tab[aria-selected=true]{background:var(--inset);color:var(--sig);box-shadow:inset 0 -2px var(--sig)}
+      .hosted-camera .tab .dot{top:6px;width:5px;height:5px}
+      .hosted-camera .bar .end{gap:8px;margin-left:auto}.hosted-camera .settings-key{min-height:29px;padding:4px 10px;font-size:11px}
+      .hosted-camera .scope>.meters{display:flex;flex:none;order:-1;flex-wrap:wrap;gap:8px 18px;min-height:42px;padding:8px 12px;border-bottom:1px solid var(--rule);background:var(--body)}
+      .hosted-camera .meter .k{font-size:8px}.hosted-camera .meter .v{font-size:11px}
+      .hosted-camera #hostedCameraConnection{order:-1;padding:8px 12px;gap:8px;flex:none;align-items:center}
+      .hosted-camera #hostedCameraConnection p{flex:1 1 240px;min-width:0;line-height:1.45}
+      .hosted-camera #hostedCameraConnection.hosted-connected:not(.connection-open):not(.unlock-open) p{order:-1}
+      .hosted-camera #hostedCameraConnection.hosted-connected:not(.connection-open):not(.unlock-open) #hostedCameraOpenDevice{display:none}
+      .hosted-camera #hostedCameraConnection label{font-size:11px}.hosted-camera #hostedCameraConnection input{min-height:31px;font-size:12px}
+      .hosted-camera .btn{border-radius:3px}.hosted-camera #signin,.hosted-camera #signBtn{display:none!important}
+      .hosted-embedded .bar .brand,.hosted-embedded .bar .appearance,.hosted-embedded .bar .live{display:none}
+      @media(min-width:1000px) and (min-height:420px){
         html.hosted-compact,html.hosted-compact body{height:100%;overflow:hidden}
-        .hosted-compact body{display:flex;flex-direction:column}
-        .hosted-compact .bar{flex:none;min-height:38px;padding:5px 10px;gap:12px;--bar-height:38px}
-        .hosted-compact .brand{font-size:16px;gap:7px}.hosted-compact .brand img{width:24px;height:24px}
-        .hosted-compact .meter .k{font-size:8px}.hosted-compact .meter .v{font-size:11px}
-        .hosted-compact .bar .end{gap:9px}.hosted-compact .bar .settings-key{min-height:26px;padding:3px 8px}
+        .hosted-compact .bar{flex:none;position:static}
         .hosted-compact .deck{flex:1;min-height:0;height:auto!important;display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,34vw,440px)}
-        .hosted-compact .stage{padding:8px;gap:8px;min-height:0}.hosted-compact .rail{min-height:0;border-left:1px solid var(--rule);border-top:0}
+        .hosted-compact .stage{flex:1;padding:10px;gap:8px;min-height:0}.hosted-compact .stage .vbox{aspect-ratio:auto}
+        .hosted-compact .rail{min-height:0;border-left:1px solid var(--rule);border-top:0}
+        .hosted-compact .panes{overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0}
+        .hosted-compact .pane{font-size:11.5px}.hosted-compact .group{padding:12px}
+        .hosted-compact .group-h{min-height:19px;margin-bottom:6px}
+        .hosted-compact .ctl{margin:8px 0}.hosted-compact .ctl-h{margin-bottom:4px}
+        .hosted-compact .ctl-h label,.hosted-compact .val,.hosted-compact .small,.hosted-compact p.help,.hosted-compact .msg{font-size:11px;line-height:1.45}
+        .hosted-compact .btn{min-height:29px;padding:4px 10px;font-size:11px}
+        .hosted-compact .btns{gap:7px}.hosted-compact .switch{min-height:30px}.hosted-compact .switch .txt{font-size:11px}
         .hosted-compact .strip{height:38px;min-height:38px;gap:10px;padding:0 10px;flex-wrap:nowrap}
         .hosted-compact .nums{gap:9px;font-size:12px}.hosted-compact .nums b{font-size:12px;min-width:5ch}
         .hosted-compact .pose-line{font-size:11px}.hosted-compact .pose-line.live-line{flex:1;text-align:right}
-        .hosted-compact .tabs{position:static;padding:0 4px}.hosted-compact .tab{height:31px;font-size:10px;border-bottom-width:2px}
-        .hosted-compact .tab .dot{top:7px;width:5px;height:5px}
-        .hosted-compact .panes{overflow:hidden;flex:1;min-height:0}.hosted-compact .pane{font-size:11.5px}
-        .hosted-compact .hosted-control-nav{display:flex;align-items:center;gap:6px;min-height:33px;padding:4px 8px;border-bottom:1px solid var(--rule);background:var(--inset);flex:none}
-        .hosted-control-nav select{flex:1;min-width:0;height:25px;padding:2px 6px;font-size:11px;border:1px solid var(--rule);background:var(--body);color:var(--text);border-radius:2px}
-        .hosted-control-nav .btn{min-height:25px;padding:2px 7px;font-size:11px}.hosted-control-nav output{font:500 9px var(--mono);white-space:nowrap;min-width:32px;text-align:center;color:var(--muted)}
-        .hosted-compact .group{padding:9px 10px 10px;border-top:0}.hosted-compact .group-h{min-height:19px;margin-bottom:5px}
-        .hosted-compact .ctl{margin:8px 0}.hosted-compact .ctl-h{margin-bottom:3px}
-        .hosted-compact .ctl-h label,.hosted-compact .val,.hosted-compact .small,.hosted-compact p.help,.hosted-compact .msg{font-size:11px;line-height:1.45}
-        .hosted-compact .ctl-h input[type=number]{height:24px;padding:2px 5px;font-size:11px}
-        .hosted-compact input[type=range]{height:18px}.hosted-compact input[type=range]::-webkit-slider-thumb{height:16px;margin-top:-6px}
-        .hosted-compact .btn{min-height:26px;padding:3px 8px;font-size:11px}.hosted-compact .btn.sm{min-height:23px;padding:2px 6px;font-size:10px}
-        .hosted-compact .btns{gap:6px;margin-top:7px}.hosted-compact .switch{padding:6px 0;min-height:28px}.hosted-compact .switch .txt{font-size:11px}.hosted-compact .switch small{font-size:10px;line-height:1.35}
-        .hosted-compact .seg button{padding:6px 7px;min-height:30px;font-size:11px}.hosted-compact .seg button span{font-size:9px}
-        .hosted-compact summary{min-height:29px;padding:7px 10px;font-size:11px}.hosted-compact .parts{padding:7px 10px}
-        .hosted-compact textarea{min-height:64px;height:100px;max-height:128px;resize:none;font-size:10.5px}
-        .hosted-compact .kv{font-size:11px;line-height:1.45}.hosted-compact .banner{padding:6px 9px;margin:6px 10px 0;font-size:11px}
-        .hosted-compact .cal{gap:8px}.hosted-compact .cal .qr{width:70px;height:70px}.hosted-compact .steps{font-size:11px;line-height:1.45}
-        .hosted-compact #primaryTools>summary,.hosted-compact #primaryTools>p{display:none}
-        .hosted-compact .hosted-group-off,.hosted-compact .hosted-step-off{display:none!important}
-        .hosted-compact #hostedCameraConnection{padding:5px 10px;gap:7px;align-items:center;flex:none}
-        .hosted-compact #hostedCameraConnection label{flex-direction:row;align-items:center;gap:5px;font-size:10px}
-        .hosted-compact #hostedCameraConnection input{width:170px;height:26px;min-height:26px;padding:3px 6px;font-size:11px}
-        .hosted-compact #hostedCameraConnection p{flex:1;flex-basis:auto;font-size:10px;line-height:1.4;min-width:180px}
-        .hosted-compact #hostedCameraConnection.hosted-connected:not(.connection-open)>label,.hosted-compact #hostedCameraConnection.hosted-connected:not(.connection-open)>#hostedCameraConnect,.hosted-compact #hostedCameraConnection.hosted-connected:not(.connection-open)>#hostedCameraOpenDevice{display:none}
-        .hosted-compact #hostedCameraConnection.hosted-connected:not(.connection-open)>p{order:-1}
-        .hosted-compact #hostedCameraConnectionToggle{display:inline-flex}
-      }`;
+      }
+      @media(max-width:600px){.hosted-camera .bar{gap:5px;padding:6px}.hosted-camera .tab{padding:5px 7px}.hosted-camera .scope>.meters{gap:6px 14px}.hosted-camera #hostedCameraConnection.hosted-connected>p{flex-basis:100%}}
+    `;
     document.head.append(style);
-    const nav = document.createElement('div'); nav.className = 'hosted-control-nav';
-    const choose = document.createElement('select'); choose.id = 'hostedControlGroup'; choose.setAttribute('aria-label', 'Control group');
-    const previous = document.createElement('button'); previous.type = 'button'; previous.className = 'btn'; previous.textContent = '‹'; previous.setAttribute('aria-label', 'Previous controls');
-    const counter = document.createElement('output'); counter.id = 'hostedControlPage'; counter.setAttribute('aria-live', 'polite');
-    const next = document.createElement('button'); next.type = 'button'; next.className = 'btn'; next.textContent = '›'; next.setAttribute('aria-label', 'Next controls');
-    nav.append(choose, previous, counter, next); rail.insertBefore(nav, panes);
-    const media = window.matchMedia('(min-width:900px) and (min-height:440px)');
-    const keys = new WeakMap(); let count = 0, selected = '', selectedLabel = '', current = 0, queued = false, disposed = false, activePane = null;
-    const marked = new Set(), groupsMarked = new Set(), openedDetails = new Map();
-    const keyOf = (element) => { if (!keys.has(element)) keys.set(element, 'control-' + ++count); return keys.get(element); };
-    const labelOf = (element) => (element.querySelector('.group-h .label')?.textContent || element.querySelector(':scope > summary')?.textContent || 'Controls').trim().replace(/\s+/g, ' ');
-    const visible = (element) => { for (let at = element; at && at !== activePane; at = at.parentElement) if (at.hidden) return false; return true; };
-    function clearMarks() { for (const el of marked) el.classList.remove('hosted-step-off'); marked.clear(); for (const el of groupsMarked) el.classList.remove('hosted-group-off'); groupsMarked.clear(); }
-    function hide(element, type = 'hosted-step-off') { element.classList.add(type); (type === 'hosted-group-off' ? groupsMarked : marked).add(element); }
-    function show(element) { element.classList.remove('hosted-step-off'); marked.delete(element); }
-    function unitsFor(group, available) {
-      const units = [], contexts = [], pinned = [];
-      const actions = '#calStop,#imuStopCal,#lrnCancel,#placeCancel,#tagCalStop';
-      const heading = group.querySelector(':scope > .group-h, :scope > summary');
-      function walk(element, parents) {
-        if (element === heading || !visible(element) || ['SCRIPT', 'STYLE'].includes(element.tagName)) return;
-        const height = element.getBoundingClientRect().height;
-        if (!height) return;
-        const tag = element.tagName;
-        if (element.matches('.btns') && element.querySelector(actions)) { pinned.push({element, parents}); return; }
-        const atomic = element.matches('.ctl,.switch,.btns,.line,.seg,.cal,.kv,textarea,input,select,button,canvas,img,p,h3');
-        const canSplit = !atomic && element.children.length && (height > Math.max(100, available * .55) || element.querySelector(actions)) && ['DIV', 'DETAILS', 'UL', 'OL', 'TABLE', 'TBODY', 'FORM', 'SECTION'].includes(tag);
-        if (canSplit && !(tag === 'DETAILS' && !element.open)) {
-          contexts.push(element);
-          for (const child of element.children) {
-            if (tag === 'TABLE' && child.tagName === 'THEAD' || tag === 'DETAILS' && child.tagName === 'SUMMARY') continue;
-            walk(child, [...parents, element]);
-          }
-        } else units.push({element, parents, height: height + 5});
-      }
-      for (const child of group.children) walk(child, []);
-      return {units, contexts, pinned};
-    }
-    function applyPage(parts, indices) {
-      for (const unit of parts.units) hide(unit.element);
-      for (const context of parts.contexts) hide(context);
-      for (const index of indices) {
-        const unit = parts.units[index]; if (!unit) continue;
-        show(unit.element); for (const parent of unit.parents) show(parent);
-      }
-      for (const pin of parts.pinned) { show(pin.element); for (const parent of pin.parents) show(parent); }
-    }
-    function layout() {
-      queued = false; if (disposed) return;
-      document.documentElement.classList.toggle('hosted-compact', media.matches);
-      const focused = document.activeElement;
-      // Telemetry can update several times a second. Do not temporarily hide
-      // a live field while the user is typing or dragging a camera fader.
-      if (media.matches && focused && panes.contains(focused) && !focused.disabled && focused.matches('input,textarea,select,[contenteditable="true"]') && focused.getClientRects().length) return;
-      clearMarks();
-      if (!media.matches) { for (const [el, wasOpen] of openedDetails) el.open = wasOpen; openedDetails.clear(); return; }
-      const primary = document.getElementById('primaryTools');
-      if (primary && !primary.open) { if (!openedDetails.has(primary)) openedDetails.set(primary, false); primary.open = true; }
-      const pane = document.querySelector('.pane:not([hidden])');
-      if (!pane) return;
-      if (pane !== activePane) { activePane = pane; selected = ''; selectedLabel = ''; current = 0; }
-      const groups = [...pane.querySelectorAll('.group')].filter((el) => !el.parentElement.closest('.group') && visible(el));
-      if (!groups.length) { nav.hidden = true; return; }
-      nav.hidden = false;
-      let group = groups.find((el) => keyOf(el) === selected) || groups.find((el) => labelOf(el) === selectedLabel);
-      if (!group) group = pane.dataset.pane === 'detect' ? groups.find((el) => el.parentElement.id === 'set-detect') || groups[0] : groups[0];
-      selected = keyOf(group); selectedLabel = labelOf(group);
-      const signature = groups.map((el) => keyOf(el) + ':' + labelOf(el)).join('|');
-      if (choose.dataset.options !== signature) {
-        choose.replaceChildren(...groups.map((el) => { const option = document.createElement('option'); option.value = keyOf(el); option.textContent = labelOf(el); return option; })); choose.dataset.options = signature;
-      }
-      choose.value = selected;
-      for (const other of groups) if (other !== group) hide(other, 'hosted-group-off');
-      const overhead = Math.max(35, pane.getBoundingClientRect().height - group.getBoundingClientRect().height);
-      const available = Math.max(80, panes.clientHeight - overhead - 8);
-      const parts = unitsFor(group, available);
-      let partition = pages(parts.units.map((unit) => unit.height), available);
-      // Parent paddings, open details and collapsed margins also consume room.
-      // Refine from measured layout, retaining complete existing controls.
-      for (let page = 0; page < partition.length; page++) {
-        applyPage(parts, partition[page]);
-        for (let tries = 0; pane.scrollHeight > panes.clientHeight + 1 && partition[page].length > 1 && tries < parts.units.length; tries++) {
-          const moved = partition[page].pop();
-          if (!partition[page + 1]) partition[page + 1] = [];
-          partition[page + 1].unshift(moved); applyPage(parts, partition[page]);
-        }
-      }
-      current = Math.min(current, partition.length - 1); applyPage(parts, partition[current]);
-      counter.value = `${current + 1} / ${partition.length}`; counter.textContent = counter.value;
-      previous.disabled = current === 0; next.disabled = current >= partition.length - 1;
-      nav.dataset.pageCount = String(partition.length);
-      nav.__pages = partition;
-    }
-    function schedule() { if (!queued && !disposed) { queued = true; window.setTimeout(layout, 60); } }
-    choose.addEventListener('change', () => { selected = choose.value; selectedLabel = choose.selectedOptions[0]?.textContent || ''; current = 0; layout(); });
-    previous.addEventListener('click', () => { current = Math.max(0, current - 1); layout(); });
-    next.addEventListener('click', () => { current = Math.min(Number(nav.dataset.pageCount || 1) - 1, current + 1); layout(); });
-    const changes = new window.MutationObserver(schedule); changes.observe(panes, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open']});
-    const resize = window.ResizeObserver ? new window.ResizeObserver(schedule) : null; resize?.observe(panes);
-    panes.addEventListener('focusout', schedule);
-    window.addEventListener('resize', schedule); media.addEventListener('change', schedule); layout();
-    return {layout, dispose() { disposed = true; changes.disconnect(); resize?.disconnect(); panes.removeEventListener('focusout', schedule); window.removeEventListener('resize', schedule); media.removeEventListener('change', schedule); clearMarks(); nav.remove(); style.remove(); document.documentElement.classList.remove('hosted-compact'); }};
+    const media = window.matchMedia('(min-width:1000px) and (min-height:420px)');
+    const layout = () => root.classList.toggle('hosted-compact', media.matches);
+    media.addEventListener('change', layout); layout();
+    return {layout, dispose() {
+      media.removeEventListener('change', layout);
+      tabSlot.after(tabs); tabSlot.remove(); meterSlot.after(meters); meterSlot.remove();
+      style.remove(); root.classList.remove('hosted-camera', 'hosted-compact', 'hosted-embedded');
+    }};
   }
-  return {pages, mount};
+  return {mount};
 });
 </script>
 </body>
