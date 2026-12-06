@@ -21,6 +21,7 @@
   <script defer src="webcams.js"></script>
   <script defer src="page-cache.js"></script>
   <script defer src="workspace-ui.js"></script>
+  <script defer src="picture-view.js"></script>
   <script defer src="app.js"></script>
   <script defer src="stereo-math.js"></script>
   <script defer src="stereo-rig.js"></script>
@@ -74,11 +75,13 @@
           <div class="preview-camera-row" id="leftWebcamControls">
             <label class="select-label" for="webcamSelect"><span id="leftWebcamLabel">Webcam</span><select id="webcamSelect" aria-label="Left USB webcam"><option value="">Choose webcam…</option></select></label>
             <button type="button" class="button" id="connectWebcam">Connect webcam</button>
+            <button type="button" class="button quiet preview-camera-rotate" id="rotateLeftWebcam" aria-label="Rotate left webcam 90° clockwise" disabled>↻ 90°</button>
             <button type="button" class="button quiet preview-camera-stop" id="stopLeftWebcam" aria-label="Stop left webcam" disabled>Stop</button>
           </div>
           <div class="preview-camera-row" id="rightWebcamControls" hidden>
             <label class="select-label" for="webcamRightSelect"><span>Right</span><select id="webcamRightSelect" aria-label="Right USB webcam"><option value="">Choose webcam…</option></select></label>
             <button type="button" class="button" id="connectRightWebcam">Connect</button>
+            <button type="button" class="button quiet preview-camera-rotate" id="rotateRightWebcam" aria-label="Rotate right webcam 90° clockwise" disabled>↻ 90°</button>
             <button type="button" class="button quiet preview-camera-stop" id="stopRightWebcam" aria-label="Stop right webcam" disabled>Stop</button>
           </div>
         </div>

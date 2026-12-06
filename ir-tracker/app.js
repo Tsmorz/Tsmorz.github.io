@@ -3,8 +3,8 @@
   const $ = (id) => document.getElementById(id);
   const cameras = new Map();
   let nextCamera = 0, choosing = false;
-  const settingNames = ['mode', 'fps', 'exposure_us', 'gain', 'threshold', 'min_area', 'max_area', 'min_contrast', 'hflip', 'vflip'];
-  const labels = {mode: 'Picture size', fps: 'Capture rate · 0 = fastest', exposure_us: 'Exposure · µs', gain: 'Gain step', threshold: 'Brightness threshold', min_area: 'Smallest blob · px', max_area: 'Largest blob · px', min_contrast: 'Minimum contrast', hflip: 'Mirror picture', vflip: 'Upside down'};
+  const settingNames = ['mode', 'fps', 'exposure_us', 'gain', 'threshold', 'min_area', 'max_area', 'min_contrast', 'hflip'];
+  const labels = {mode: 'Picture size', fps: 'Capture rate · 0 = fastest', exposure_us: 'Exposure · µs', gain: 'Gain step', threshold: 'Brightness threshold', min_area: 'Smallest blob · px', max_area: 'Largest blob · px', min_contrast: 'Minimum contrast', hflip: 'Mirror picture'};
   const text = (value, fallback = '—') => value === undefined || value === null || !Number.isFinite(Number(value)) ? fallback : String(value);
   const age = (microseconds) => !Number.isFinite(microseconds) || microseconds < 0 ? '—' : microseconds < 1000000 ? `${Math.round(microseconds / 1000)} ms` : `${(microseconds / 1000000).toFixed(1)} s`;
   const byId = (v, id) => String(v?.object_id || '').toLowerCase() === String(id || '').toLowerCase();
@@ -48,7 +48,7 @@
           const row = node('div', 'setting-row'), label = node('label', '', labels[key]), id = `camera-${record.number}-${key}`;
           label.htmlFor = id;
           let input;
-          if (key === 'mode' || key === 'hflip' || key === 'vflip') {
+          if (key === 'mode' || key === 'hflip') {
             input = node('select');
             const options = key === 'mode' ? (schema.modes || []).map((m, i) => [i, `${m.w} × ${m.h}`]) : [[0, 'Off'], [1, 'On']];
             for (const [value, words] of options) { if (value < setting.min || value > setting.max) continue; const option = node('option', '', words); option.value = String(value); input.append(option); }
@@ -157,9 +157,19 @@
   function reviewUrl() { const url = new URL(location.href); if (url.searchParams.has('style')) url.searchParams.set('style', document.documentElement.dataset.style); if (url.searchParams.has('theme')) url.searchParams.set('theme', document.documentElement.dataset.theme); history.replaceState(null, '', url.href); }
   $('themeToggle').addEventListener('click', () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; saveAppearance('theme', theme); themeLabel(); reviewUrl(); }); themeLabel();
   const previewIds = {
-    left: {video: 'previewVideo', frame: 'viewfinder', cell: 'previewLeftCell', empty: 'previewEmpty', size: 'previewSize', rate: 'previewRate', select: 'webcamSelect', connect: 'connectWebcam'},
-    right: {video: 'previewRightVideo', frame: 'viewfinderRight', cell: 'previewRightCell', empty: 'previewRightEmpty', size: 'previewRightSize', rate: 'previewRightRate', select: 'webcamRightSelect', connect: 'connectRightWebcam'}
+    left: {video: 'previewVideo', frame: 'viewfinder', cell: 'previewLeftCell', empty: 'previewEmpty', size: 'previewSize', rate: 'previewRate', select: 'webcamSelect', connect: 'connectWebcam', rotate: 'rotateLeftWebcam'},
+    right: {video: 'previewRightVideo', frame: 'viewfinderRight', cell: 'previewRightCell', empty: 'previewRightEmpty', size: 'previewRightSize', rate: 'previewRightRate', select: 'webcamRightSelect', connect: 'connectRightWebcam', rotate: 'rotateRightWebcam'}
   };
+  const previewRotation = {};
+  for (const [side, ids] of Object.entries(previewIds)) {
+    let saved; try { saved = localStorage.getItem('p4-preview-rotation-' + side); } catch (_) {}
+    previewRotation[side] = P4PictureView.normalize(Number(saved));
+    $(ids.rotate).addEventListener('click', () => {
+      previewRotation[side] = P4PictureView.normalize(previewRotation[side] + 1);
+      try { localStorage.setItem('p4-preview-rotation-' + side, String(previewRotation[side])); } catch (_) {}
+      resizePreview();
+    });
+  }
   const stereoPreview = () => $('previewMode').value === 'stereo';
   const webcams = new P4Webcams.Sessions({mediaDevices: navigator.mediaDevices, changed: renderPreviews});
   function stopVideo() {
@@ -183,12 +193,13 @@
       }
       video.hidden = !state.stream; $(ids.empty).hidden = !!state.stream;
       frame.classList.toggle('has-video', !!state.stream);
-      if (!state.stream) { frame.style.removeProperty('--preview-aspect'); frame.style.removeProperty('--preview-width'); frame.style.removeProperty('--preview-height'); }
+      if (!state.stream) { frame.style.removeProperty('--preview-aspect'); frame.style.removeProperty('--preview-native-aspect'); frame.style.removeProperty('--preview-width'); frame.style.removeProperty('--preview-height'); }
       $(ids.size).textContent = settings.width && settings.height ? `${settings.width} × ${settings.height}` : side === 'right' ? 'RIGHT CAMERA' : 'USB WEBCAM';
       $(ids.rate).textContent = state.phase === 'opening' ? 'OPENING…' : state.stream ? (Number.isFinite(settings.frameRate) ? `${settings.frameRate.toFixed(0)} FPS REQUESTED` : 'LIVE VIDEO') : side === 'right' ? 'NOT CONNECTED' : 'MJPEG';
       $(ids.connect).disabled = !navigator.mediaDevices?.getUserMedia || state.phase === 'opening';
       $(ids.connect).textContent = state.stream ? 'Reconnect' : state.phase === 'opening' ? 'Opening…' : stereo ? 'Connect' : 'Connect webcam';
       $(ids.connect).setAttribute('aria-label', `${state.stream ? 'Reconnect' : 'Connect'} ${side} webcam`);
+      $(ids.rotate).disabled = !state.stream;
     }
     $('stopWebcam').hidden = !(live || pending); $('stopWebcam').textContent = stereo ? 'Stop both' : 'Stop';
     $('stopLeftWebcam').disabled = !webcams.state('left').stream && webcams.state('left').phase !== 'opening';
@@ -203,29 +214,38 @@
   }
   function resizePreview() {
     for (const [side, ids] of Object.entries(previewIds)) {
+      const turns = previewRotation[side];
+      $(ids.frame).dataset.rotation = String(turns * 90);
+      $(ids.rotate).title = `Rotate ${side} webcam 90° clockwise · current ${turns * 90}°`;
       const stream = webcams.state(side).stream;
       if (!stream) continue;
       const video = $(ids.video), settings = stream.getVideoTracks()[0]?.getSettings?.() || {};
       const width = video.videoWidth || settings.width, height = video.videoHeight || settings.height;
-      if (width > 0 && height > 0) { $(ids.frame).style.setProperty('--preview-aspect', `${width} / ${height}`); $(ids.size).textContent = `${width} × ${height}`; }
+      const [displayWidth, displayHeight] = P4PictureView.size(width, height, turns);
+      if (width > 0 && height > 0) { $(ids.frame).style.setProperty('--preview-aspect', `${displayWidth} / ${displayHeight}`); $(ids.frame).style.setProperty('--preview-native-aspect', `${width} / ${height}`); $(ids.size).textContent = `${width} × ${height}`; }
     }
     fitPreviewFrame();
   }
   function fitPreviewFrame() {
     for (const [side, ids] of Object.entries(previewIds)) {
       const frame = $(ids.frame), stage = $(ids.cell), video = $(ids.video);
+      const turns = previewRotation[side], width = video.videoWidth, height = video.videoHeight;
+      const [displayWidth, displayHeight] = P4PictureView.size(width, height, turns);
       if (!webcams.state(side).stream || (!matchMedia('(min-width:1000px) and (min-height:600px)').matches && !stereoPreview()) || document.fullscreenElement === frame) {
-        frame.style.removeProperty('--preview-width'); frame.style.removeProperty('--preview-height'); continue;
+        frame.style.removeProperty('--preview-width'); frame.style.removeProperty('--preview-height');
+      } else if (width > 0 && height > 0 && stage.clientWidth > 0 && stage.clientHeight > 0) {
+        const scale = Math.min(stage.clientWidth / displayWidth, stage.clientHeight / displayHeight);
+        frame.style.setProperty('--preview-width', Math.floor(displayWidth * scale) + 'px'); frame.style.setProperty('--preview-height', Math.floor(displayHeight * scale) + 'px');
       }
-      const width = video.videoWidth, height = video.videoHeight;
-      if (width > 0 && height > 0 && stage.clientWidth > 0 && stage.clientHeight > 0) {
-        const scale = Math.min(stage.clientWidth / width, stage.clientHeight / height);
-        frame.style.setProperty('--preview-width', Math.floor(width * scale) + 'px'); frame.style.setProperty('--preview-height', Math.floor(height * scale) + 'px');
+      if (width > 0 && height > 0 && frame.clientWidth > 0 && frame.clientHeight > 0) {
+        const scale = Math.min(frame.clientWidth / displayWidth, frame.clientHeight / displayHeight);
+        video.style.width = width * scale + 'px'; video.style.height = height * scale + 'px';
+        video.style.transform = `translate(-50%, -50%) rotate(${turns * 90}deg)`;
       }
     }
   }
   const previewResize = new ResizeObserver(fitPreviewFrame);
-  for (const ids of Object.values(previewIds)) { previewResize.observe($(ids.cell)); $(ids.video).addEventListener('loadedmetadata', resizePreview); $(ids.video).addEventListener('resize', resizePreview); }
+  for (const ids of Object.values(previewIds)) { previewResize.observe($(ids.cell)); previewResize.observe($(ids.frame)); $(ids.video).addEventListener('loadedmetadata', resizePreview); $(ids.video).addEventListener('resize', resizePreview); }
   window.addEventListener('resize', fitPreviewFrame);
   $('previewFullscreen').addEventListener('click', () => {
     const target = stereoPreview() ? $('previewStage') : $('viewfinder');
@@ -269,6 +289,7 @@
   $('connectCamera').disabled = unsupported;
   if (unsupported) { $('browserNotice').hidden = false; $('browserNotice').textContent = 'USB controls need desktop Chrome or Edge on HTTPS or localhost. Webcam video can connect separately when supported.'; }
   $('connectWebcam').disabled = !navigator.mediaDevices?.getUserMedia;
+  resizePreview();
   setInterval(() => { for (const record of cameras.values()) render(record); }, 1000);
   window.addEventListener('pagehide', () => { stopVideo(); for (const record of cameras.values()) { record.camera.state.priority = false; clearTimeout(record.camera.heartbeatTimer); void record.camera.disconnect(); } });
   async function offlineAccess() {

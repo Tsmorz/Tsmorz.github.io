@@ -381,6 +381,8 @@ input[type=file]:focus-visible + .btn { outline: 2px solid var(--sig); outline-o
 .view { --ar: 16 / 10; --arn: 1.6; position: relative; width: min(100cqw, calc(100cqh * var(--arn))); aspect-ratio: var(--ar);
         background: var(--screen); border-radius: 2px; box-shadow: 0 0 0 1px var(--screen-rim); overflow: hidden; cursor: crosshair; container-type: inline-size; }
 .view img, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.picture-plane { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%) rotate(var(--view-turn, 0deg)); pointer-events: none; }
+.view[data-view-turns="1"] .picture-plane, .view[data-view-turns="3"] .picture-plane { width: calc(100% / var(--arn)); height: calc(100% * var(--arn)); }
 .view img { object-fit: fill; }
 .view img:not([src]) { display: none; }
 /* Light theme: a negative, dark LEDs on paper. Focus peaking's marks darker to match */
@@ -398,7 +400,7 @@ input[type=file]:focus-visible + .btn { outline: 2px solid var(--sig); outline-o
 /* The camera's axes: nothing but the three lines, the picture goes on under them */
 .imu-hud { width: clamp(76px, 12cqw, 130px); aspect-ratio: 1; }
 .view .imu-hud canvas { position: static; }
-.hud.tr { right: 8px; top: 26px; pointer-events: auto; display: flex; gap: 4px; }
+.hud.tr { right: 8px; top: 26px; pointer-events: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: calc(100% - 16px); }
 .hud.mid { inset: 0; display: grid; place-items: center; text-align: center; font: 14px/1.5 var(--sans); color: var(--screen-text); }
 .hud.mid .chip { padding: 10px 14px; max-width: 80%; white-space: normal; }
 .tool { width: 30px; height: 30px; padding: 0; border-radius: 2px; border: 1px solid var(--screen-rim); background: var(--chip); color: var(--screen-muted); display: grid; place-items: center; cursor: pointer; }
@@ -612,8 +614,9 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
 @media (max-width: 980px), (max-height: 540px) {
   .deck { height: auto; display: block; }
   .stage { padding: 12px; }
-  .vbox { container-type: inline-size; }
-  .view { width: 100%; }
+  .vbox { container-type: size; aspect-ratio: 8 / 5; }
+  .view { width: min(100cqw, calc(100cqh * var(--arn))); }
+  .stage:fullscreen .vbox { aspect-ratio: auto; }
   .rail { border-left: 0; border-top: 1px solid var(--rule); min-height: calc(100vh - 60px); }
   .tabs { position: sticky; top: 0; z-index: 5; }
   .panes { overflow: visible; }
@@ -704,12 +707,14 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
   <section class="scope" aria-label="Camera">
     <div class="stage" id="stage">
       <div class="vbox"><div class="view" id="view">
+        <div class="picture-plane">
         <img id="cam" alt="What the camera sees">
         <canvas id="rim" hidden></canvas>
         <canvas id="paint" hidden></canvas>
         <canvas id="peak" hidden></canvas>
         <canvas id="ov"></canvas>
         <canvas id="zebra" hidden></canvas>
+        </div>
         <div class="hud tl"><span class="chip" id="hudFocus" hidden></span><button type="button" class="chip moved" id="hudMoved" hidden></button></div>
         <div class="hud tr">
           <button class="tool" id="tOverlay" aria-label="Blobs and tracked object" aria-pressed="true" title="Blobs and the tracked object (O)">
@@ -730,8 +735,10 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
         <div class="hud mid" id="viewMsg" hidden><span class="chip" id="viewMsgText"></span></div>
       </div></div>
       <div class="vbox" id="vbox2" hidden><div class="view" id="view2">
+        <div class="picture-plane">
         <canvas id="cam2" hidden></canvas>
         <canvas id="ov2"></canvas>
+        </div>
         <div class="hud cam-name"><span class="chip" id="view2Name"></span></div>
         <div class="hud mid" id="view2Msg" hidden><span class="chip" id="view2MsgText"></span></div>
       </div></div>
@@ -1179,7 +1186,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
   </aside>
 </main>
 
-<div class="info-pop" id="iPicture" hidden><p><b>Frame rate</b> 0 runs as fast as the picture size goes. A frame caps how long it can expose.</p><p><b>Tracking</b> uses the exposure and gain set here. <b>Focusing</b> lets the board choose brighter ones for adjusting the lens; yours stay as they are and come back afterwards.</p><p><b>Mirror</b> and <b>Upside down</b> turn the camera's picture and the blobs' coordinates, not the pose.</p></div>
+<div class="info-pop" id="iPicture" hidden><p><b>Frame rate</b> 0 runs as fast as the picture size goes. A frame caps how long it can expose.</p><p><b>Tracking</b> uses the exposure and gain set here. <b>Focusing</b> lets the board choose brighter ones for adjusting the lens; yours stay as they are and come back afterwards.</p><p><b>Mirror</b> swaps the captured picture's left and right. <b>Rotate 90° CW</b> turns this view clockwise and remembers its orientation in this browser.</p></div>
 <div class="info-pop" id="iUsbLink" hidden><p>Two cameras joined by a cable between their 4-pin USB ports share a clock when one of them is the hub. The hub is not a webcam for a computer meanwhile.</p><p><b>Make this camera the hub</b> first switches any other camera that is the hub to webcam, with this page's password. Both restart.</p></div>
 <div class="info-pop" id="iMouse" hidden><p>This camera is also a USB mouse on its 4-pin port. Turn the chosen tag left or right to move the pointer sideways, tilt it up or down to move it up and down. A still tag moves nothing.</p><p>If up and down are swapped or sideways, choose the axis of the tag that points at the screen. <b>Test</b> moves the pointer right and back.</p></div>
 <div class="info-pop" id="iPreview" hidden><p>The picture on this page and the USB webcam share one JPEG. Neither changes what is detected.</p></div>
@@ -1708,19 +1715,31 @@ function coverTarget(cells, last) {
   });
   return best;
 }
-function coverName(i, mirrored) { // an area as the viewer sees it
-  const cx = mirrored ? COVER_X - 1 - i % COVER_X : i % COVER_X, cy = Math.floor(i / COVER_X);
-  const side = cx < 2 ? 'left' : cx > COVER_X - 3 ? 'right' : '', row = cy < 1 ? 'top' : cy > COVER_Y - 2 ? 'bottom' : '';
+function coverPoint(i, mirrored, turns) {
+  const u = (i % COVER_X + 0.5) / COVER_X, v = (Math.floor(i / COVER_X) + 0.5) / COVER_Y;
+  return P4PictureView.project([mirrored ? 1 - u : u, v], turns);
+}
+function coverName(i, mirrored, turns = 0) { // an area as the viewer sees it
+  const [u, v] = coverPoint(i, mirrored, turns);
+  const side = u < 0.25 ? 'left' : u > 0.75 ? 'right' : '', row = v < 0.2 ? 'top' : v > 0.8 ? 'bottom' : '';
   return row && side ? `${row}-${side} corner` : row ? `${row} edge` : side ? `${side} side` : 'middle';
+}
+function coverGrid(cells, mirrored, turns = 0) {
+  const [columns, rows] = P4PictureView.size(COVER_X, COVER_Y, turns), indices = new Array(cells.length);
+  cells.forEach((_, i) => {
+    const [u, v] = coverPoint(i, mirrored, turns);
+    indices[Math.floor(v * rows) * columns + Math.floor(u * columns)] = i;
+  });
+  return {columns, rows, indices};
 }
 // What a good calibration still wants, and the one thing to do now. look:
 // each view's [tilt in degrees, pixels a square]
 const CAL_TILT = 25, CAL_TILTED = 6, CAL_RANGE = 1.5;
-function calChecks(cells, look, views, want, target, mirrored) {
+function calChecks(cells, look, views, want, target, mirrored, turns = 0) {
   const done = cells.filter((n) => n >= COVER_FULL).length, tilted = look.filter((l) => l[0] >= CAL_TILT).length;
   const px = look.map((l) => l[1]).filter((v) => v > 0), range = px.length ? Math.max(...px) / Math.min(...px) : 1;
   const list = [
-    {name: 'Whole picture', ok: done === cells.length, text: `${done} of ${cells.length} areas`, todo: `Move the board to the ${coverName(Math.max(target, 0), mirrored)}.`},
+    {name: 'Whole picture', ok: done === cells.length, text: `${done} of ${cells.length} areas`, todo: `Move the board to the ${coverName(Math.max(target, 0), mirrored, turns)}.`},
     {name: 'Tilted views', ok: tilted >= CAL_TILTED, text: `${tilted} of ${CAL_TILTED}`, todo: 'Tilt the phone about 30°, a different way each time.'},
     {name: 'Near and far', ok: range >= CAL_RANGE, text: `${range.toFixed(1)}× of ${CAL_RANGE}×`, todo: 'Hold the phone nearer for a few views, then farther.'},
     {name: 'Views', ok: views >= want, text: `${views} of ${want}`, todo: 'A few more views, held still.'},
@@ -2244,6 +2263,26 @@ class MjpegParser {
   return {validate, issue, read, create, sameLens};
 });
 </script>
+<script id="picture-view">
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.P4PictureView = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const normalize = (turns) => Number.isInteger(turns) ? ((turns % 4) + 4) % 4 : 0;
+  const size = (width, height, turns) => normalize(turns) % 2 ? [height, width] : [width, height];
+  function project([u, v], turns) {
+    switch (normalize(turns)) {
+      case 1: return [1 - v, u];
+      case 2: return [1 - u, 1 - v];
+      case 3: return [v, 1 - u];
+      default: return [u, v];
+    }
+  }
+  const unproject = (point, turns) => project(point, -normalize(turns));
+  return {normalize, size, project, unproject};
+});
+</script>
 <script id="dashboard">
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
@@ -2326,6 +2365,7 @@ const st = {
   // unless turned off here. The picture, the blobs and the rulers only: the
   // coordinates stay the camera's
   mirrorView: localStorage.getItem('mv') !== '0',
+  viewTurns: P4PictureView.normalize(Number(localStorage.getItem('viewTurns'))),
   calPts: null, calPtsViews: -1,
   peaking: localStorage.getItem('fp') === '1', focus: null,
   zebra: localStorage.getItem('zb') === '1', clipped: 0, zebraPixels: 0,
@@ -2449,7 +2489,7 @@ const SPEC = {
   exposure_us: {tab: 'view', group: 'Picture', label: 'Exposure', unit: 'µs', log: true},
   gain:        {tab: 'view', group: 'Picture', label: 'Gain', unit: 'step'},
   hflip:       {tab: 'view', group: 'Picture', kind: 'switch', label: 'Mirror', hint: 'Left and right swapped'},
-  vflip:       {tab: 'view', group: 'Picture', kind: 'switch', label: 'Upside down', hint: 'Top and bottom swapped'},
+  vflip:       {tab: null}, // retained sensor setting; orientation is local to the view
   preview_fps: {tab: 'view', group: 'Preview and webcam', label: 'Preview frame rate', unit: 'fps'},
   quality:     {tab: 'view', group: 'Preview and webcam', label: 'JPEG quality', unit: '%'},
   uvc_gray:    {tab: 'view', group: 'Preview and webcam', kind: 'switch', label: 'Grey JPEG', hint: 'One channel: smaller frames'},
@@ -2514,13 +2554,23 @@ function renderSettings() {
       const sw = list.filter((s) => spec(s).kind === 'switch'), rest = list.filter((s) => spec(s).kind !== 'switch');
       html += `<div class="group"><div class="group-h"><span class="label">${esc(g)}</span>${GROUP_INFO[g] ? `<button type="button" class="info" data-info="${GROUP_INFO[g]}" aria-label="About ${esc(g.toLowerCase())}"></button>` : ''}
         <button type="button" class="btn quiet sm push" data-reset="${esc(g)}" title="Back to the defaults for ${esc(g.toLowerCase())}">Defaults</button></div>
-        ${rest.map((s) => (s.name === 'exposure_us' ? PRESET : '') + ctlHTML(s)).join('')}${sw.length ? `<div class="pair">${sw.map(ctlHTML).join('')}</div>` : ''}</div>`;
+        ${rest.map((s) => (s.name === 'exposure_us' ? PRESET : '') + ctlHTML(s)).join('')}${sw.length ? `<div class="pair">${sw.map(ctlHTML).join('')}</div>` : ''}${g === 'Picture' ? `<div class="ctl"><div class="ctl-h"><label>View rotation</label><span class="word" id="viewRotation">${st.viewTurns * 90}°</span></div><button type="button" class="btn" id="rotateView" title="Rotate the picture 90° clockwise">Rotate 90° CW</button></div>` : ''}</div>`;
     }
     $(`#set-${tab}`).innerHTML = html;
   }
   for (const el of $$('.pane [data-k]')) wire(el);
   for (const b of $$('[data-preset]')) b.onclick = () => focusMode(b.dataset.preset === 'start');
   for (const b of $$('[data-reset]')) b.onclick = () => resetGroup(b.dataset.reset);
+  if ($('#rotateView')) $('#rotateView').onclick = () => {
+    st.viewTurns = P4PictureView.normalize(st.viewTurns + 1);
+    try { localStorage.setItem('viewTurns', String(st.viewTurns)); } catch (_) {}
+    setPictureView(view, st.w, st.h);
+    setPictureView($('#view2'), SB.blobs?.w || 640, SB.blobs?.h || 400);
+    $('#viewRotation').textContent = `${st.viewTurns * 90}°`;
+    st.hover = null; SB.hover = null; $('#hudCursor').hidden = true;
+    if (st.calib) calibUI(st.calib);
+    redraw(); draw2(); drawStereoLinks();
+  };
   for (const s of st.S.settings) showValue(s.name, s.value);
   setCanEdit(st.canEdit);
   effective();
@@ -2665,6 +2715,15 @@ function effective() {
 
 // ── The picture and its overlay ──────────────────────────────────────────────
 const view = $('#view'), ov = $('#ov'), ctx = ov.getContext('2d'), img = $('#cam');
+function pictureSize(el) { return P4PictureView.size(el.clientWidth, el.clientHeight, st.viewTurns); }
+function setPictureView(el, width, height) {
+  const [w, h] = P4PictureView.size(width, height, st.viewTurns);
+  el.dataset.viewTurns = String(st.viewTurns);
+  el.style.setProperty('--ar', `${w} / ${h}`);
+  el.style.setProperty('--arn', String(w / h));
+  el.style.setProperty('--view-turn', `${st.viewTurns * 90}deg`);
+}
+setPictureView(view, st.w, st.h);
 let drawQueued = false;
 const redraw = () => { if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); } };
 // The calibration board as the camera found it in its latest picture:
@@ -2772,7 +2831,7 @@ function drawSpot(c, s, col, dpr) {
 // Blob and LED coordinates are pixel centres: pixel i spans i - ½ … i + ½
 function draw() {
   drawQueued = false;
-  const dpr = devicePixelRatio || 1, cw = Math.round(view.clientWidth * dpr), ch = Math.round(view.clientHeight * dpr);
+  const dpr = devicePixelRatio || 1, [width, height] = pictureSize(view), cw = Math.round(width * dpr), ch = Math.round(height * dpr);
   if (ov.width !== cw || ov.height !== ch) { ov.width = cw; ov.height = ch; }
   ctx.clearRect(0, 0, cw, ch);
   const W = st.w, H = st.h, sx = cw / W, sy = ch / H, Y = (y) => (y + 0.5) * sy;
@@ -2895,15 +2954,15 @@ function flip(x, y) {
 
 view.onmousemove = (e) => {
   const r = view.getBoundingClientRect();
-  const fx = (e.clientX - r.left) / r.width;
-  st.hover = [(st.mirrorView ? 1 - fx : fx) * st.w - 0.5, (e.clientY - r.top) / r.height * st.h - 0.5];
+  const [fx, fy] = P4PictureView.unproject([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height], st.viewTurns);
+  st.hover = [(st.mirrorView ? 1 - fx : fx) * st.w - 0.5, fy * st.h - 0.5];
   hoverText();
   stereoPointer();
 };
 view.onmouseleave = () => { st.hover = null; $('#hudCursor').hidden = true; stereoPointer(); };
 function hoverText() {
   if (!st.hover) return;
-  const [x, y] = st.hover, near = 14 * st.w / view.clientWidth + 3;
+  const [x, y] = st.hover, near = 14 * st.w / pictureSize(view)[0] + 3;
   let t = `x ${x.toFixed(1).padStart(6)}  y ${y.toFixed(1).padStart(6)}`, best = null;
   (st.blobs?.blobs || []).forEach((b, i) => {
     const d = Math.hypot(b.x - x, b.y - y);
@@ -3011,7 +3070,7 @@ const rimCv = $('#rim'), rimCtx = rimCv.getContext('2d');
 const RIM_PX = 2, RIM_GLOW_PX = 11; // outside the blob, on the screen
 let paintOut = null;
 function rimDraw(parts, of, w, h) {
-  const dpr = devicePixelRatio || 1, cw = Math.round(view.clientWidth * dpr), ch = Math.round(view.clientHeight * dpr);
+  const dpr = devicePixelRatio || 1, [width, height] = pictureSize(view), cw = Math.round(width * dpr), ch = Math.round(height * dpr);
   if (rimCv.width !== cw || rimCv.height !== ch) { rimCv.width = cw; rimCv.height = ch; }
   rimCtx.clearRect(0, 0, cw, ch);
   const sx = cw / w, sy = ch / h, paths = new Map(); // one per colour
@@ -3116,7 +3175,7 @@ function zebraFrame(px, w, h, now) {
   }
   st.clipped = clipMask(px, st.zebraLevel, maskOut.data);
   st.zebraPixels = w * h;
-  const dpr = devicePixelRatio || 1, cw = Math.round(view.clientWidth * dpr), ch = Math.round(view.clientHeight * dpr);
+  const dpr = devicePixelRatio || 1, [width, height] = pictureSize(view), cw = Math.round(width * dpr), ch = Math.round(height * dpr);
   if (zebraCv.width !== cw || zebraCv.height !== ch) { zebraCv.width = cw; zebraCv.height = ch; }
   zebraCtx.clearRect(0, 0, cw, ch);
   if (!st.clipped) return;
@@ -3264,8 +3323,7 @@ function onBlobs(f) {
   stereoBlobs(f, st.blobIds);
   if (f.w !== st.w || f.h !== st.h) {
     st.w = f.w; st.h = f.h;
-    view.style.setProperty('--ar', `${f.w} / ${f.h}`);
-    view.style.setProperty('--arn', String(f.w / f.h));
+    setPictureView(view, f.w, f.h);
   }
   let pk = 0;
   for (const b of f.blobs) pk = Math.max(pk, b.peak);
@@ -3619,15 +3677,17 @@ function calibUI(c) {
     const P = st.calPts, have = P && P.w === st.w && P.h === st.h;
     const cells = have ? coverCells(P.views, P.w, P.h) : new Array(COVER_X * COVER_Y).fill(0);
     st.calTarget = coverTarget(cells, st.calTarget ?? -1);
-    const K = calChecks(cells, have ? P.look || [] : [], c.views, c.want, st.calTarget, st.mirrorView);
+    const K = calChecks(cells, have ? P.look || [] : [], c.views, c.want, st.calTarget, st.mirrorView, st.viewTurns);
     c.next = K.todo;
     $('#calNext').textContent = CAL_LIGHT[c.light] || (c.solving ? 'Working out the last one…' : c.views && !c.seen && c.markers ? 'Show more of the board.' : K.todo);
     $('#calNext').style.color = CAL_LIGHT[c.light] ? 'var(--amber)' : K.ready ? 'var(--good)' : '';
     const html = [];
-    for (let r = 0; r < COVER_Y; r++) for (let k = 0; k < COVER_X; k++) {
-      const i = r * COVER_X + (st.mirrorView ? COVER_X - 1 - k : k), n = cells[i];
+    const grid = coverGrid(cells, st.mirrorView, st.viewTurns);
+    for (const i of grid.indices) {
+      const n = cells[i];
       html.push(`<div class="${n >= COVER_FULL ? 'ok' : i === st.calTarget ? 'next' : ''}" title="${n} corners kept here">${n >= COVER_FULL ? '' : n || ''}</div>`);
     }
+    $('#calCover').style.gridTemplateColumns = `repeat(${grid.columns}, 1fr)`;
     $('#calCover').innerHTML = html.join('');
     $('#calChecks').innerHTML = K.list.map((k) => `<li class="${k.ok ? 'ok' : ''}"><i class="lamp ${k.ok ? 'ok' : ''}"></i>${k.name}<span>${k.text}</span></li>`).join('');
     $('#calStatus').innerHTML = `${c.seen ? `<span style="color:var(--good)">Board seen, ${c.corners} corners: hold still</span>` : c.markers ? `${c.markers} markers seen` : c.light === 'none' ? 'No board in view: trying exposures' : 'No board in view'} · ${fmtUs(c.exposure_us)}`;
@@ -5396,7 +5456,7 @@ function blobs2(f) {
   SB.last = performance.now();
   SB.blobs = f;
   const key = `${f.w}x${f.h}/${f.picture}`;
-  if (key !== SB.key) { SB.key = key; SB.pairs = []; SB.tracks = makeTracks(); SB.hist = new Stereo.History(); $('#view2').style.setProperty('--ar', `${f.w} / ${f.h}`); $('#view2').style.setProperty('--arn', f.w / f.h); }
+  if (key !== SB.key) { SB.key = key; SB.pairs = []; SB.tracks = makeTracks(); SB.hist = new Stereo.History(); setPictureView($('#view2'), f.w, f.h); }
   SB.ids = updateTracks(SB.tracks, f.blobs, (f.t_us || 0) / 1000, f.flags);
   pushHistory(SB.hist, f, SB.ids, 1);
   draw2();
@@ -5627,7 +5687,7 @@ function draw2() {
   SB.drawQ = true;
   requestAnimationFrame(() => {
     SB.drawQ = false;
-    const f = SB.blobs, dpr = devicePixelRatio || 1, cw = Math.round(view2.clientWidth * dpr), ch = Math.round(view2.clientHeight * dpr), cam = $('#cam2');
+    const f = SB.blobs, dpr = devicePixelRatio || 1, [width, height] = pictureSize(view2), cw = Math.round(width * dpr), ch = Math.round(height * dpr), cam = $('#cam2');
     if (SB.bitmap) {
       if (cam.width !== SB.bitmap.width || cam.height !== SB.bitmap.height) { cam.width = SB.bitmap.width; cam.height = SB.bitmap.height; }
       cam.getContext('2d').drawImage(SB.bitmap, 0, 0);
@@ -5696,9 +5756,10 @@ function stereoHover() {
   for (const [which, hover, frame, ids, el] of [[0, st.hover, st.blobs, st.blobIds, view], [1, SB.hover, SB.blobs, SB.ids, view2]]) {
     if (!hover || !frame || !ids || !el.clientWidth || !el.clientHeight) continue;
     let best = null, distance = 18;
+    const [width, height] = pictureSize(el);
     frame.blobs.forEach((blob, index) => {
       const point = stereoDisplayPoint(which, blob, ids[index]);
-      const d = Math.hypot((point.x - hover[0]) * el.clientWidth / frame.w, (point.y - hover[1]) * el.clientHeight / frame.h);
+      const d = Math.hypot((point.x - hover[0]) * width / frame.w, (point.y - hover[1]) * height / frame.h);
       if (d < distance) { distance = d; best = {which, index, point, pair: SB.pairs.find((p) => p[which ? 'id2' : 'id1'] === ids[index])}; }
     });
     if (best) return best;
@@ -5707,9 +5768,9 @@ function stereoHover() {
 }
 // Pixel centres → stage coordinates. Actual rectangles also cover the stacked
 // phone layout, different sensor sizes, scrolling, and the mirrored view.
-function stereoPoint(rect, stage, frame, point, mirror) {
-  return [rect.left - stage.left + (mirror ? frame.w - 0.5 - point.x : point.x + 0.5) * rect.width / frame.w,
-    rect.top - stage.top + (point.y + 0.5) * rect.height / frame.h];
+function stereoPoint(rect, stage, frame, point, mirror, turns = st.viewTurns) {
+  const [u, v] = P4PictureView.project([mirror ? 1 - (point.x + 0.5) / frame.w : (point.x + 0.5) / frame.w, (point.y + 0.5) / frame.h], turns);
+  return [rect.left - stage.left + u * rect.width, rect.top - stage.top + v * rect.height];
 }
 function drawStereoLinks() {
   const cv = $('#stereoLinks');
@@ -5737,8 +5798,8 @@ function stereoPointer() { redraw(); draw2(); drawStereoLinks(); }
 view2.onmousemove = (e) => {
   const r = view2.getBoundingClientRect(), f = SB.blobs;
   if (!f) return;
-  const x = (e.clientX - r.left) / r.width;
-  SB.hover = [(st.mirrorView ? 1 - x : x) * f.w - 0.5, (e.clientY - r.top) / r.height * f.h - 0.5];
+  const [x, y] = P4PictureView.unproject([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height], st.viewTurns);
+  SB.hover = [(st.mirrorView ? 1 - x : x) * f.w - 0.5, y * f.h - 0.5];
   stereoPointer();
 };
 view2.onmouseleave = () => { SB.hover = null; stereoPointer(); };
