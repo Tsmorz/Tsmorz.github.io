@@ -1,6 +1,6 @@
 {
   "kind": "p4-ir-tracker-dashboard",
-  "revision": "ebf84aa621544b6540161f4080f46f72cc4f0193",
+  "revision": "961c1bb09f08b742a345dabaecbefdecdc12d556",
   "sources": {
     "camera": "tools/dashboard",
     "nrf": "nrf-controller/tools/dashboard",
@@ -34,7 +34,7 @@
     "stereo-workspace.js": "ac6ac999fc2d1524740b8c471992e78957f35fc78a743849346f78e4fcb20766",
     "stereo.css": "597aa2fe0994321c952b5f7eb2d510a669d90c42f6006212c46adabbc29f5647",
     "style.css": "813d8e13f1ccd5ced87da2b968b1e71c03dcd8a25a23a9587845b333066d3216",
-    "sw.js": "95d9e60b4f97317a7c1e797cd9fff0027034d285d9fec6a9ef784c2e9ff5bd30",
+    "sw.js": "29a6b4d2573fbe0b66febc4b62318e451ba364620e0ba4ca8e804723a33d2b25",
     "theme.js": "6282ad73525043f04680de79c6d3398bf14177432538e055c5ac2fd017f65932",
     "update-devices.js": "66eebf9eb80a1c11f7d54022f03c44d3244e4c0536e4754ccb774fa0763c9968",
     "update-session.js": "d9f722e7e975a3a43a68fe4b6881dc40655ea5863b7a851838a9d761fa1421a6",
@@ -157,12 +157,13 @@
     "nrf/central/usbflash.js": "fb01c114277cd1f40d7ab5229416a6c4e13e7467e2f61181560b8a6d5d068a06",
     "nrf/central/whats-new.js": "f5b6ded1b07e82091d3640889f3a29fc539915ac693d0a390080541b17899f9a",
     "nrf/central/wire.js": "d48d3344aec477343d0704ef78795cda199f65ab17a36b33f6cb69f2227a9081",
+    "nrf/central/xiao.svg": "225b8f3c6a6d1f5c969ddeefdf872ab281ef63d6c84ff93871275b016592822b",
     "nrf/central/template.html": "e00c3e8acbdc1299ead60b54f8d5e635d7d6ab1b7b45247fdd68735b0601c683",
     "stereo-math.js": "a1883724c0424fdac9a6f0a172736febe27c601c8bd6f2cf9a8a0c109618e132",
     "stereo-rig.js": "13cd793de128c5e7541a1ddeb1ecaca674b7dff6b9ee6e38b186e5273ca14856",
     "stereo-target.js": "b34dab7bbb24307279f3dea7492dfd34ed4fedcd73598efe5be679eb85df6c65",
     "picture-view.js": "0b5d4d07b489531deddb51206311f5204187a7e29f0f33752f77795c2bb64da0",
-    "camera/index.html": "e69b8362f7e1f2bf4656343fc5dab9d1111c22828e8eceb5d17e7bf13d17da1f",
+    "camera/index.html": "c7ce8e40d0e5bf3bc47f8b2d23ae6a2d6c27118a0bcf328dbf42f360d9249ec2",
     "camera/target.html": "66e1f73a25d44a7ce4c86efe2bc9f330c41be044a305e3025181b00c939644da",
     "camera/NOTICE.txt": "30945c666a18b537ccfeb33f7a10b1825cfc0452663bfc14a2b466d2714aca6d",
     "LICENSE.txt": "8d5f824c444f9f71d51ca92e3afaefd781af7c2627c52c8f13147e502ebb4a5d"

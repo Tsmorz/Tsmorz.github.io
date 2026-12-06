@@ -708,7 +708,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
     <div class="stage" id="stage">
       <div class="vbox"><div class="view" id="view">
         <div class="picture-plane">
-        <img id="cam" alt="What the camera sees">
+        <img id="cam" alt="What the camera sees" data-proofer-ignore>
         <canvas id="rim" hidden></canvas>
         <canvas id="paint" hidden></canvas>
         <canvas id="peak" hidden></canvas>
@@ -846,7 +846,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
           </div>
           <div id="calRun" hidden>
             <div class="cal">
-              <img class="qr" id="calQr" alt="QR code: open the board on the phone">
+              <img class="qr" id="calQr" alt="QR code: open the board on the phone" data-proofer-ignore>
               <ol class="steps">
                 <li>Scan the code, turn the phone sideways, tap the board.</li>
                 <li>Hold it still for a moment in each place: the picture flashes when a view is kept.</li>
@@ -1064,7 +1064,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
           <div class="group-h"><span class="label">Stereo setup</span><span class="badge push" id="stereoSetupBadge">Two cameras</span></div>
           <p class="help">Connect camera 1 above, then add camera 2 below. Measure each lens at the image size you will use, then calibrate their fixed positions with one target in both views.</p>
           <dl class="kv" id="stereoSetupFacts" aria-live="polite"></dl>
-          <div class="btns"><button class="btn" id="stereoLens1">Measure lens 1</button><a class="btn" id="stereoLens2" target="_blank" rel="noopener" hidden>Measure lens 2</a></div>
+          <div class="btns"><button class="btn" id="stereoLens1">Measure lens 1</button><a class="btn" id="stereoLens2" target="_blank" rel="noopener" data-proofer-ignore hidden>Measure lens 2</a></div>
           <p class="help">Calibration uses still targets. Frame synchronization is a separate step; two video previews alone do not prove synchronized exposures.</p>
         </div>
         <div class="group">
@@ -1077,7 +1077,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
           </div>
           <div id="dropBox" hidden>
             <form class="line" id="pw2Form" hidden><input type="password" id="pw2" placeholder="The second board's password" autocomplete="off" aria-label="The second board's password"><button class="btn primary">Sign in</button><button type="button" class="btn quiet" id="pw2Same" hidden>Same as this camera</button></form>
-            <div class="btns"><a class="btn" id="open2" target="_blank" rel="noopener" style="text-decoration:none">Open its page</a><button class="btn quiet" id="drop2">Remove</button></div>
+            <div class="btns"><a class="btn" id="open2" target="_blank" rel="noopener" style="text-decoration:none" data-proofer-ignore>Open its page</a><button class="btn quiet" id="drop2">Remove</button></div>
           </div>
           <div class="msg" id="addMsg"></div>
         </div>
@@ -1097,7 +1097,7 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
             <input type="file" id="placeFile" accept=".json,application/json" aria-label="Load stereo calibration" hidden>
           </div>
           <div id="placeRun" hidden>
-            <div class="cal"><img class="qr" id="placeQr" alt="QR code: open the board on the phone"><ol class="steps"><li>Scan the code, turn the phone sideways, tap the board.</li><li>Hold it still where both cameras see it, until both pictures flash. Then somewhere new, tilted differently.</li><li>Don't move the cameras.</li></ol></div>
+            <div class="cal"><img class="qr" id="placeQr" alt="QR code: open the board on the phone" data-proofer-ignore><ol class="steps"><li>Scan the code, turn the phone sideways, tap the board.</li><li>Hold it still where both cameras see it, until both pictures flash. Then somewhere new, tilted differently.</li><li>Don't move the cameras.</li></ol></div>
             <div class="cal-next" id="placeNext" role="status"></div>
             <div class="prog"><i id="placeBar"></i></div>
             <div class="small" id="placeInfo"></div>
@@ -1139,8 +1139,8 @@ textarea { display: block; width: 100%; min-height: 168px; resize: vertical; whi
           <form class="line" id="identityNameForm" style="margin-top:0"><input type="text" id="identityName" maxlength="32" placeholder="Left camera" spellcheck="false" aria-label="Camera label"><button class="btn" id="identityNameSave">Save label</button></form>
           <div class="msg" id="identityMsg"></div>
           <p class="help" id="identityNfc">Checking the NFC module…</p>
-          <div class="btns"><button class="btn" id="identityQrToggle" type="button" aria-expanded="false">Show dashboard QR</button><a class="btn" id="identityNdef" href="/identity/ndef" download="camera.ndef">Save NFC data</a></div>
-          <img id="identityQr" alt="QR code for this camera's permanent dashboard address" width="200" height="200" style="max-width:100%;margin-top:12px;background:white" hidden>
+          <div class="btns"><button class="btn" id="identityQrToggle" type="button" aria-expanded="false">Show dashboard QR</button><a class="btn" id="identityNdef" href="/identity/ndef" download="camera.ndef" data-proofer-ignore>Save NFC data</a></div>
+          <img id="identityQr" alt="QR code for this camera's permanent dashboard address" width="200" height="200" style="max-width:100%;margin-top:12px;background:white" data-proofer-ignore hidden>
           <p class="help">The link stays the same after a rename or restart. Join the camera's WiFi or the same local network to open its dashboard.</p>
         </div>
         <div class="group">
