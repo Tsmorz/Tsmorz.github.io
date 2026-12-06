@@ -118,5 +118,5 @@
       return this.last.slice();
     }
   }
-  return {Estimator,Control,fresh};
+  return {Estimator,Control,fresh,SENSOR_TO_ROBOT:Object.freeze(SENSOR_TO_ROBOT.slice())};
 });

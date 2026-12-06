@@ -10,21 +10,21 @@ module.exports = async function ({ check }) {
   class Bitmap { constructor() { this.closed = 0; } close() { this.closed++; } }
   function fixture(videoFrame) {
     let now = 1000;
-    const waiting = [], posted = [], tags = [], boards = [], plans = [];
+    const waiting = [], posted = [], tags = [], boards = [], plans = [], ir = [];
     const slots = [0, 1].map(() => ({ first: true, ready: true, busy: false, w: { postMessage: m => posted.push(m) } }));
     const video = { videoWidth: 1280, videoHeight: 720, requestVideoFrameCallback: fn => { video.next = fn; } };
     const c = { key: 'same-device', session: 2, video, cam: { w: 1280, h: 720 }, inflight: 0, seq: 0, sentSeq: 0, doneSeq: 0, sinceFull: 0, expect: new Map(), stats: { frames: 0 } };
-    const S = { ready: true, cams: [c], pool: slots, bodies: [], mode: 'track', settings: { tagSize: .08, pose: 'filtered' } };
+    const S = { ready: true, cams: [c], pool: slots, bodies: [], mode: 'track', markerEpoch: 0, settings: { marker: 'april', tagSize: .08, pose: 'filtered' } };
     const context = { S, console, Map, ImageBitmap: Bitmap, HAS_VF: !!videoFrame, VideoFrame: videoFrame,
       HTMLVideoElement: { prototype: { requestVideoFrameCallback() {} } }, performance: { now: () => now },
-      camOf: key => S.cams.find(x => x.key === key), onTags: (cam, m) => tags.push({ cam, m }), onBoard: (cam, m) => boards.push({ cam, m }),
+      camOf: key => S.cams.find(x => x.key === key), onTags: (cam, m) => tags.push({ cam, m }), onBoard: (cam, m) => boards.push({ cam, m }), onIRSpheres: (cam, m) => ir.push({ cam, m }),
       sizesMap: () => ({}), searchPlan: (cam, time) => { plans.push(time); return { rois: [{ x: 10, y: 20, w: 64, h: 64 }], expect: [42] }; },
       createImageBitmap: () => new Promise((resolve, reject) => waiting.push({ resolve, reject })),
     };
     vm.createContext(context); vm.runInContext(main, context);
     const frame = (stamp = now) => { now = stamp; video.next(now, { captureTime: now }); };
     context.loopFrames(c);
-    return { context, c, S, video, slots, waiting, posted, tags, boards, plans, frame };
+    return { context, c, S, video, slots, waiting, posted, tags, boards, plans, ir, frame };
   }
 
   {
@@ -35,8 +35,18 @@ module.exports = async function ({ check }) {
       check(!f.slots[0].busy && f.c.inflight === 1 && f.c.doneSeq === 0 && f.c.expect.has(1) && !f.tags.length && !f.boards.length,
         'an old stream ' + m.type + ' frees its worker without changing the replacement camera');
     }
-    f.context.onWorker({ type: 'tags', src: f.c.key, session: 2, seq: 1 }, f.slots[0]);
+    f.context.onWorker({ type: 'tags', marker: 'april', epoch: 0, src: f.c.key, session: 2, seq: 1 }, f.slots[0]);
     check(f.c.inflight === 0 && f.c.doneSeq === 1 && f.tags.length === 1, 'the replacement camera accepts its first fresh result immediately');
+    f.S.markerEpoch = 1; f.S.settings.marker = 'ir'; f.c.inflight = 1; f.slots[0].busy = true;
+    f.context.onWorker({ type: 'tags', marker: 'april', epoch: 0, src: f.c.key, session: 2, seq: 2 }, f.slots[0]);
+    check(!f.slots[0].busy && f.c.inflight === 0 && f.tags.length === 1, 'changing optical marker mode rejects in-flight old detections and releases the worker');
+    const blobs = [{ p: [34.5, 78.25], bounds: [33, 77, 36, 80], area: 9, radius: 1.7 }];
+    f.context.onWorker({ type: 'tags', marker: 'ir', epoch: 1, src: f.c.key, session: 2, seq: 3, blobs, spheres: [] }, f.slots[0]);
+    check(f.ir.length === 1 && f.ir[0].cam === f.c && f.ir[0].m.blobs === blobs && f.ir[0].m.session === 2 && f.ir[0].m.seq === 3, 'fresh IR raw LED observations keep true pixel coordinates and capture provenance through the actual worker dispatcher');
+    f.S.markerEpoch = 2;
+    f.context.onWorker({ type: 'tags', marker: 'ir', epoch: 1, src: f.c.key, session: 2, seq: 4, blobs, spheres: [] }, f.slots[0]);
+    f.context.onWorker({ type: 'tags', marker: 'ir', epoch: 2, src: f.c.key, session: 1, seq: 5, blobs, spheres: [] }, f.slots[0]);
+    check(f.ir.length === 1, 'IR LED identity updates cannot accept old calibration epochs or a replaced same-device camera session');
   }
   {
     const f = fixture(); f.frame(1000); f.frame(1033);
@@ -146,6 +156,21 @@ module.exports = async function ({ check }) {
     check(f.demos[0].demo.stopped && f.demos[0].demo.streams[0].track.stopped === 1 && !f.demos[1].demo.stopped && f.S.demo === f.demos[1].demo && f.S.cams.length === 1 && f.frames.length === 1,
       'overlapping demo starts dispose the cancelled initialization before starting the newest demo');
   }
+  {
+    const irSource = fs.readFileSync(path.join(root, 'tag-tracker/app-ir.js'), 'utf8');
+    for (const [id, script] of [['emptyDemo', source], ['irDemo', irSource]]) {
+      const assignment = script.split('\n').find((line) => line.includes("$('" + id + "').onclick"));
+      let finishListing;
+      const listing = new Promise((resolve) => { finishListing = resolve; }), elements = new Map([['camSel', { value: 'physical-camera' }], [id, {}]]), starts = [];
+      const context = { $: (key) => elements.get(key), setMode() {}, document: { querySelector: () => ({ click() {} }) },
+        listCameras: async () => { await listing; elements.get('camSel').value = 'physical-camera'; }, start: async () => starts.push(elements.get('camSel').value) };
+      vm.createContext(context); vm.runInContext(assignment, context);
+      const clicked = elements.get(id).onclick(); await flush();
+      check(starts.length === 0, id + ' waits for camera enumeration before choosing or starting a stream');
+      finishListing(); await clicked;
+      check(starts.length === 1 && starts[0] === 'demo' && elements.get('camSel').value === 'demo', id + ' keeps the explicit demo choice when a delayed device-list refresh restores the saved physical camera');
+    }
+  }
 
   // Run the real worker message wrapper with a tiny vision stub; this checks replies as well as the caller.
   {
@@ -157,7 +182,7 @@ module.exports = async function ({ check }) {
     const cv = { Mat, CV_8UC1: 0, getBuildInformation: () => 'Version control: test' };
     const vision = { setFamily() {}, familySize: () => 587, track: () => ({ tags: [], bodies: [] }), detectBoard: () => ({ ids: [], pts: [], markers: [] }) };
     const factory = () => vision; factory.ready = async () => cv;
-    const context = { console, performance: { now: () => 1000 } };
+    const context = { console, performance: { now: () => 1000 }, IRCore: require('../../tag-tracker/ir-core.js') };
     context.self = context; context.location = { search: '' }; context.postMessage = m => replies.push(m);
     context.importScripts = () => { context.cv = cv; context.TagVisionFactory = factory; };
     vm.createContext(context); vm.runInContext(fs.readFileSync(path.join(root, 'tag-tracker/worker.js'), 'utf8'), context);
@@ -171,6 +196,14 @@ module.exports = async function ({ check }) {
       check(m.type === (mode === 'track' ? 'tags' : 'board') && m.session === 7 && m.seq === 3 && m.src === 'same-device' && pic.closed && mat.deleted && Array.from(mat.data).join(',') === '16,32,48,64,80,96,112,128',
         'worker ' + mode + ' replies preserve stream identity and copy padded native luma safely');
     }
+    const W = 96, H = 64, centers = [[20, 30], [30, 20], [40, 30], [30, 40], [80, 48]], copies = [];
+    const ledFrame = { format: 'NV12', visibleRect: { x: 2, y: 4, width: W, height: H }, allocationSize: () => 4 + 100 * H,
+      copyTo: async (bytes, { rect }) => { copies.push(rect); bytes.fill(8); for (const [x, y] of centers) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) bytes[4 + (y + dy) * 100 + x + dx] = 255; return [{ offset: 4, stride: 100 }]; }, close() { this.closed = true; } };
+    await context.onmessage({ data: { type: 'frame', marker: 'ir', epoch: 11, src: 'led-camera', session: 9, seq: 7, time: 3.2, mode: 'track', rois: [{ x: 16, y: 16, w: 40, h: 40 }], cam: require('../../tag-tracker/tracker-core.js').guessIntrinsics(W, H, 70), ir: { threshold: 220, diameter: .04, ledCount: 16 }, frame: ledFrame } });
+    const ledReply = replies.at(-1), raw = ledReply.blobs || [];
+    check(ledReply.type === 'tags' && ledReply.marker === 'ir' && ledReply.epoch === 11 && ledReply.session === 9 && ledReply.seq === 7 && ledReply.src === 'led-camera' && ledReply.time === 3.2 && ledFrame.closed && matrices.at(-1).deleted, 'IR raw LED worker replies retain capture source/session/sequence/epoch/time and release their native frame buffers');
+    check(raw.length === 5 && centers.every(([x, y]) => raw.some((blob) => Math.abs(blob.p[0] - x) < 1e-12 && Math.abs(blob.p[1] - y) < 1e-12 && blob.area === 9 && blob.bounds.join(',') === [x - 1, y - 1, x + 1, y + 1].join(','))) && ledReply.spheres.length === 1, 'IR worker exposes every resolved raw LED blob including ungrouped clutter, with unchanged full-image pixel centroids and bounds');
+    check(copies.length === 1 && copies[0].x === 2 && copies[0].y === 4 && copies[0].width === W && copies[0].height === H && ledReply.w === W && ledReply.h === H, 'IR raw LED acquisition uses the whole visible picture even when stale ROI hints accompany a frame');
     const pic = frame(true);
     await context.onmessage({ data: { type: 'frame', src: 'same-device', session: 8, seq: 4, mode: 'track', frame: pic } });
     check(replies.at(-1).type === 'error' && replies.at(-1).session === 8 && replies.at(-1).seq === 4 && pic.closed,

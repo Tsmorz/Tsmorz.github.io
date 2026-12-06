@@ -10,7 +10,7 @@
 const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
 function spawnWorker() {
   const base = /\/$|\.html?$/.test(location.pathname) ? '' : location.pathname + '/';
-  const w = new Worker(base + 'worker.js?v=7867e648'), slot = { w, ready: false, busy: false, first: !S.pool.length };
+  const w = new Worker(base + 'worker.js?v=b02961e7'), slot = { w, ready: false, busy: false, first: !S.pool.length };
   S.pool.push(slot);
   w.onmessage = (ev) => onWorker(ev.data, slot);
   w.onerror = (e) => { if (slot.first) status('Detector failed to start', 'bad'); else S.pool = S.pool.filter((x) => x !== slot); console.error(e); };
@@ -39,7 +39,7 @@ function onWorker(m, slot) {
     for (let k = 1; k < POOL; k++) spawnWorker();
     S.ready = true; S.familyCount = m.count; workerReadyResolve();
     status(S.running ? 'Detecting…' : '', S.running ? 'live' : '');
-    $('emptyDemo').disabled = false;
+    $('emptyDemo').disabled = false; $('irDemo').disabled = false;
   } else if (m.type === 'family') { S.familyCount = m.count; }
   else if (m.type === 'tags' || m.type === 'board') {
     slot.busy = false;
@@ -48,13 +48,18 @@ function onWorker(m, slot) {
     c.inflight = Math.max(0, c.inflight - 1);
     if (m.seq <= c.doneSeq) return; // overtaken by a later frame from another worker
     c.doneSeq = m.seq;
-    if (m.type === 'tags') onTags(c, m); else onBoard(c, m);
+    if (m.type === 'tags') {
+      if (m.epoch !== S.markerEpoch || m.marker !== S.settings.marker) return;
+      if (m.marker === 'ir') onIRSpheres(c, m); else onTags(c, m);
+    } else onBoard(c, m);
   }
   else if (m.type === 'calibrated') onCalibrated(m.calib);
+  else if (m.type === 'calibratedIR') onIRLensCalibrated(m);
   else if (m.type === 'boardImage' || m.type === 'tagImage') {
     const cb = pending.get(m.purpose);
     if (cb) { pending.delete(m.purpose); cb(m.img); }
   } else if (m.type === 'error') {
+    if(m.of==='calibrateIR'){onIRLensError(m);return;}
     if (m.of === 'frame') { slot.busy = false; const c = camOf(m.src); if (c && c.session === m.session) { c.inflight = Math.max(0, c.inflight - 1); c.expect.delete(m.seq); } return; }
     if (m.of === 'init') { status('Could not load the detector', 'bad'); showEmpty('The detector didn’t load', 'OpenCV.js (about 10 MB) is fetched from a CDN the first time. Check your connection and reload the page.'); }
     if (m.of === 'calibrate') { $('solveBtn').disabled = S.views.length < MIN_VIEWS; $('solveBtn').textContent = 'Calibrate'; $('calibResult').innerHTML = `<div class="note warn"><svg class="i"><use href="#i-alert"/></svg><span>Calibration failed: ${escapeHtml(m.text)}</span></div>`; }
@@ -104,7 +109,7 @@ $('resSel').value = S.res;
 $('resSel').onchange = () => { S.res = $('resSel').value; store.set('res', S.res); refreshCameraSettings(); if ((S.running || cameraStarting) && !S.demo) start(); };
 $('startBtn').onclick = () => (S.running || cameraStarting ? stop() : start());
 $('emptyStart').onclick = () => { if ($('camSel').value === 'demo') $('camSel').value = S.camId || $('camSel').options[0].value; start(); };
-$('emptyDemo').onclick = () => { $('camSel').value = 'demo'; start(); };
+$('emptyDemo').onclick = async () => { await listCameras(); $('camSel').value = 'demo'; await start(); };
 $('emptyDemo').disabled = true;
 $('addCamBtn').onclick = () => { const k = $('addCamSel').value; if (k) addCamera(k).catch(camError); };
 
@@ -263,6 +268,8 @@ function onCamsChanged() {
   if (S.calibCam >= S.cams.length) S.calibCam = 0;
   paintAddCam(); setupFocus(); renderCalibCams(); renderCalib(); renderRig(); layoutTiles();
   refreshCameraSettings();
+  if (typeof paintIRTracking === 'function') paintIRTracking();
+  if (typeof renderIRCalibration === 'function') renderIRCalibration();
 }
 // Each camera's pose in camera 1's frame, from the saved rig. Changing it moves the fused tracks, so they restart.
 // Each camera's corners are trusted to their own scatter plus a model error: how well the rig fitted that camera (its
@@ -272,7 +279,7 @@ const MODEL_PX = 0.25;
 function placeCams() {
   const T = C.placeCameras(S.rig, S.cams.map((c) => c.key));
   S.cams.forEach((c, i) => {
-    c.T = T[i];
+    c.T = S.demo && S.settings.marker === 'ir' && !(S.rig?.source?.startsWith('ir-') && S.rig.keys.includes(c.key)) ? C.compose(C.inverse(DEMO.cams[S.cams[0].demo]), DEMO.cams[c.demo]) : T[i];
     const k = S.rig ? S.rig.keys.indexOf(c.key) : -1, pc = k >= 0 && S.rig.perCam ? S.rig.perCam[k] : null;
     c.modelPx = Math.max(MODEL_PX, pc && isFinite(pc.rms) ? pc.rms : 0);
   });
@@ -305,6 +312,7 @@ $('focusSw').onclick = async () => {
 
 // A camera's model: its calibration (rescaled if the resolution changed), else a guess. Demo lenses are exact.
 function updateCam(c) {
+  const previousLens = c.cam && JSON.stringify(c.cam);
   const w = c.video.videoWidth || 1280, h = c.video.videoHeight || 720;
   const saved = c.demo !== null ? null : S.calibs[c.label];
   const scaled = saved ? C.scaleIntrinsics(saved, w, h) : null;
@@ -317,6 +325,7 @@ function updateCam(c) {
     c.lens = ['warn', saved ? 'calibration doesn’t fit' : 'not calibrated'];
     c.lensTitle = saved ? `The saved calibration is for ${saved.w}×${saved.h}, a different shape. Using a ${S.settings.hfov}° guess; recalibrate at ${w}×${h}.` : `Using a ${S.settings.hfov}° field-of-view guess. Distances can be off by 10% or more until you calibrate.`;
   }
+  if (S.settings.marker === 'ir' && previousLens && previousLens !== JSON.stringify(c.cam)) { resetTracks(); S.seen.clear(); robotReset(); }
   paintTile(c);
   $('fovField').hidden = !S.cams.some((x) => x.lens[0] === 'warn');
   if (c === S.cams[S.calibCam]) { $('calibFor').textContent = `${camName(c)}, ${w}×${h}`; renderCalibStatus(); }
@@ -365,12 +374,13 @@ function arrangement() {
 }
 function layoutTiles() {
   const box = $('stages');
-  if (!S.cams.length) { box.style.height = ''; return; }
+  if (!S.cams.length) return;
   const rects = arrangement(), x0 = Math.min(...rects.map((r) => r.x)), y0 = Math.min(...rects.map((r) => r.y));
   const bw = Math.max(...rects.map((r) => r.x + r.w)) - x0, bh = Math.max(...rects.map((r) => r.y + r.h)) - y0;
-  const full = camsFull(), W = box.clientWidth || 600, maxH = full ? box.clientHeight || innerHeight : W < 500 ? Infinity : Math.max(220, innerHeight * (S.cams.length > 1 ? 0.62 : 0.7));
-  const s = Math.min(W / bw, maxH / bh), ox = (W - bw * s) / 2, oy = full ? (maxH - bh * s) / 2 : 0;
-  box.style.height = Math.round(bh * s) + 'px'; // full screen overrides it in CSS
+  // CSS owns the viewport size. Fit the changing tile bounds inside it so
+  // joining/leaving cameras cannot resize the page or trigger scroll anchoring.
+  const W = box.clientWidth || 600, H = box.clientHeight || W * 9 / 16;
+  const s = Math.min(W / bw, H / bh), ox = (W - bw * s) / 2, oy = (H - bh * s) / 2;
   for (const r of rects) {
     const c = camOf(r.key);
     if (!c) continue;
@@ -494,8 +504,8 @@ function loopFrames(c) {
       const sizes = sizesMap();
       const bodies = S.bodies.map((b) => ({ id: b.id, members: b.members.map((x) => ({ id: x.id, R: x.R, t: x.t, size: sizes[x.id] || S.settings.tagSize })) }));
       const square = S.mode === 'calib' ? (S.demo ? DEMO.square : S.square / 1000) : 0;
-      const plan = searchPlan(c, time / 1000);
-      const msg = { type: 'frame', rois: plan ? plan.rois : null, src: c.key, session: c.session, seq, time: time / 1000, mode: S.mode, cam: c.cam, square, sizes, defaultSize: S.settings.tagSize, bodies, raw: S.settings.pose === 'raw' && !S.learn, learn: !!S.learn };
+      const plan = S.settings.marker === 'ir' ? null : searchPlan(c, time / 1000);
+      const msg = { type: 'frame', marker: S.settings.marker, epoch: S.markerEpoch, ir: { shape: S.settings.irShape, extent: S.settings.irDiameter, diameter: S.settings.irDiameter, ledCount: S.settings.irLeds, threshold: S.settings.irThreshold }, rois: plan ? plan.rois : null, src: c.key, session: c.session, seq, time: time / 1000, mode: S.mode === 'calib' && S.settings.marker === 'ir' && S.irCalTarget !== 'board' ? 'track' : S.mode, cam: c.cam, square, sizes, defaultSize: S.settings.tagSize, bodies, raw: S.settings.pose === 'raw' && !S.learn, learn: !!S.learn };
       const send = (pic) => {
         if (c.gone || seq <= c.sentSeq || seq <= c.doneSeq) { discard(pic); return; }
         try {
@@ -629,7 +639,9 @@ function fuse(c, m, meas, wall) {
       p = r && r.pose;
     }
     const best = z.cands[0], cams = S.cams.filter((x) => { const q = zs.get(x.key); return q && m.time - q.time < 0.25; }).map((x) => x.n);
-    S.tracks.set(key, { time: m.time, wall, pose: p, raw: z.raw, rms: p && p.views > 1 ? p.rms : best ? best.rms : z.err, cov: (p && p.cov) || (best && best.cov) || null, v: p && p.v, size: z.size, seen: z.seen, cams });
+    const filter = mode === 'filtered' ? S.filters.get(key) : null;
+    const filterHealth = filter?.diagnostics ? { ...filter.diagnostics(m.time, { trace: false }), frame: 'camera-1', clock: 'performance', timeOrigin: Number.isFinite(performance.timeOrigin) ? performance.timeOrigin / 1000 : null } : null;
+    S.tracks.set(key, { time: m.time, wall, pose: p, raw: z.raw, rms: p && p.views > 1 ? p.rms : best ? best.rms : z.err, cov: (p && p.cov) || (best && best.cov) || null, v: p && p.v, size: z.size, seen: z.seen, cams, filterHealth });
     if (p) { out.set(key, p); S.fused.set(key, { pose: p, time: m.time }); }
   }
   // the reference frame: this frame's pose of the chosen track, or its last one within 0.25 s
@@ -641,7 +653,7 @@ function fuse(c, m, meas, wall) {
   }
   if (refKey === null || ref) {
     // the reference itself always sits at the origin, where the plot already draws it
-    for (const [key, p] of out) if (key !== refKey) S.hist.push(key, m.time, C.tared(shown(p, ref), S.tare.get(key)));
+    for (const [key, p] of out) if (key !== refKey) S.hist.push(key, m.time, { ...C.tared(shown(p, ref), S.tare.get(key)), filterHealth: S.tracks.get(key)?.filterHealth });
     if (S.settings.compare) for (const [key, z] of rig) if (key !== refKey) S.rawHist.push(key, m.time, C.tared(shown(z.raw, refRaw), S.tare.get(key)));
   }
   streamTick(m.time);
@@ -679,6 +691,7 @@ paintPicture();
 // One camera's view: an outline and the pose's axes on each tag it sees, a name plate, and each rigid object's axes.
 // A placed camera also draws, dashed, the tags it doesn't see itself but the other cameras do, where they would be.
 function drawOverlay(c) {
+  if (S.settings.marker === 'ir') { drawIROverlay(c); return; }
   const m = c.last;
   if (!m) return;
   const ctx = c.overlay.getContext('2d'), M = overlayMap(c), P = M.P, cam = c.cam, u = M.dpr * M.k;

@@ -1,0 +1,3 @@
+The nRF controller dashboard is maintained in nrf-controller/tools/dashboard in the infrared-tracker repository.
+This bundled copy is generated for the centralized workspace.
+See ../LICENSE.txt and the OFL notices in ../fonts/.

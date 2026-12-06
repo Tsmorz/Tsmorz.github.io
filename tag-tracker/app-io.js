@@ -18,6 +18,34 @@ const stLive = { last: 0, sent: 0, dropped: 0, msg: '', serial: null, ws: null, 
 const enc = new TextEncoder();
 function saveStream() { store.set('stream', { fmt: ST.fmt, rate: ST.rate, baud: ST.baud, host: ST.host, port: ST.port, bridge: ST.bridge }); }
 function frameName() { return S.settings.frame === 'camera' ? 'camera' : nameOf(parseKey(S.settings.frame)); }
+function poseExportRow(key, sample) {
+  const row = { track: key, name: nameOf(key), p: sample.t.slice(), q: C.quatOf(sample.R) };
+  // Capture diagnostics with the pose, never borrow a later filter's health for
+  // an older recording sample. The uncertainty axes remain in camera 1's frame.
+  const matchingTrack = S.tracks?.get(key);
+  const filterHealth = sample.filterHealth ?? (matchingTrack?.time === sample.time ? matchingTrack.filterHealth : null);
+  if (filterHealth) row.filterHealth = filterHealth;
+  if (S.settings.marker !== 'ir') return row;
+  const track = S.tracks?.get(key), paired = sample.orientation === undefined ? track?.time === sample.time ? track.orientation : null : sample.orientation;
+  const current = typeof irPoseAt === 'function' ? irPoseAt(key, sample.time) : paired;
+  const available = paired && current && paired.source === current.source && paired.epoch === current.epoch && Number.isFinite(paired.orientationTime);
+  const origin = performance.timeOrigin / 1000;
+  row.q = available ? C.quatOf(sample.R) : null;
+  row.positionTime = origin + sample.time;
+  const matching = track?.time === sample.time ? track : null;
+  for (const [field, key] of [['positionSource', 'method'], ['positionViews', 'views'], ['positionDepthMeasured', 'depthMeasured']]) {
+    const fallback = field === 'positionDepthMeasured' && matching ? ['layout', 'led-sphere', 'stereo-envelope'].includes(matching.method) : matching?.[key];
+    const value = sample[field] !== undefined ? sample[field] : fallback;
+    row[field] = value === undefined ? null : value;
+  }
+  row.orientationTime = available ? origin + paired.orientationTime : null;
+  row.orientationSource = available ? paired.source : null;
+  row.orientationEpoch = available ? paired.epoch : null;
+  row.orientationSimulated = available ? !!paired.simulated : false;
+  row.orientationSampleTimes = available ? (paired.sampleTimes || [paired.orientationTime]).map((time) => origin + time) : [];
+  row.timeSync = available ? paired.sync : null;
+  return row;
+}
 function streamTick(time) {
   const wall = performance.now();
   if (ST.rate && wall - stLive.last < 1000 / ST.rate - 2) return;
@@ -25,7 +53,7 @@ function streamTick(time) {
   const rows = [];
   for (const key of S.hist.ids().sort(keySort)) {
     const s = S.hist.latest(key);
-    if (s && time - s.time < 0.25) rows.push({ track: key, name: nameOf(key), p: s.t, q: C.quatOf(s.R) });
+    if (s && time - s.time < 0.25) rows.push(poseExportRow(key, s));
   }
   const msg = C.streamMessage(ST.fmt, performance.timeOrigin / 1000 + time, rows, frameName(), 'in person');
   if (msg) stLive.msg = msg;
@@ -165,7 +193,7 @@ function recTick(time) {
   const rows = [];
   for (const key of S.hist.ids().sort(keySort)) {
     const s = S.hist.latest(key);
-    if (s && s.time === time) rows.push({ track: key, name: nameOf(key), p: s.t.slice(), q: C.quatOf(s.R) });
+    if (s && s.time === time) rows.push(poseExportRow(key, s));
   }
   if (!rows.length) return;
   const r = REC.rec;
@@ -266,7 +294,7 @@ const VOICE_ACTIONS={
   eyes:()=>{if(S.tab==='calib')setMode('track');setRobotView('eyes');return 'Robot eyes';},
   outside:()=>{if(S.tab==='calib')setMode('track');setRobotView('orbit');return 'Outside view';},
   next:()=>{if(!gameView())return 'Open Tasks first';if(!TB.game?.complete)return 'Finish the current task first';if($('taskNext').hidden)return 'This is the last task';$('taskNext').click();return 'Next task';},
-  tags:()=>{if(TB.drive.size)$('tagsDriveBtn').click();return 'AprilTags drive the robot';},
+  tags:()=>{if(TB.drive.size)$('tagsDriveBtn').click();return TASK_DATA.marker_tracking.resumed;},
   sound:()=>setSound(true),mute:()=>setSound(false),
 };
 function paintVoiceSources(){

@@ -19,6 +19,7 @@
 //      voice gate that ends an utterance after a pause
 //   5r. camera frame-rate/resolution preferences and supported manual exposure
 //   5s. stream identity across restarts and asynchronous frame preparation/transfer failures
+//   5u. Kalman observation channels, filter health and capture-time diagnostic exports
 //   5g. motion sensors (nrf-controller boards): their bytes, their clocks on the page's, how a board sits on its
 //      object (with mirror-image outliers), and the filter with a gyro and VQF's tilt against without
 //   5h. the robot: home pose, IK against FK, elbows out and low, steady joints, out of reach, calibration with one,
@@ -1331,6 +1332,17 @@ if (run('5p')) {
 if (run('5q')) {
   console.log('5q. clean two-hand tray balance and rim-contact failure');
   require('./tag-tracker/balance.cjs')({ check, near });
+}
+
+if (run('5t')) {
+  console.log('5t. IR LED sphere detection and calibrated position tracking');
+  require('./tag-tracker/ir.cjs')({ check, near });
+  for (const file of ['ir-sphere-refine','ir-rigid','ir-calibration','ir-calibration-quality','ir-calibration-ui','ir-target','ir-demo-view','ir-pose','ir-fusion','ir-vqf','ir-tracking','ir-led','ir-led-pipeline','ir-view']) require('./tag-tracker/'+file+'.cjs')({ check, near });
+}
+
+if (run('5u')) {
+  console.log('5u. Kalman fusion diagnostics and capture-time health exports');
+  for (const file of ['filter-health', 'filter-health-ui', 'filter-export', 'ir-vqf-ui']) require('./tag-tracker/' + file + '.cjs')({ check, near });
 }
 
 if (run('5r')) {

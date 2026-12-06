@@ -155,7 +155,127 @@ function demoRenderer(W, H) {
   };
   return { canvas: glc, texture, render };
 }
+// The optical pipeline receives only these rendered pixels. Rigid open frames
+// have omnidirectional emitters; the optional sphere hides its rear hemisphere.
+function irDemoCalibrationSphere(t) {
+  const u = Math.max(0, t - 1.2);
+  return { id: 0, R: C.rodrigues([.24, -.31, .13]), t: [.32 * Math.sin(.73 * u), .24 * Math.sin(1.07 * u), 1.35 + .34 * Math.sin(.49 * u)] };
+}
+function renderIrDemoFrame(canvas, pose, cam, t, scene = demoTags(t), hiddenIds = new Set()) {
+  const x = canvas.getContext('2d'), inv = C.inverse(pose), diameter = S.settings.irDiameter;
+  const rigid = S.settings.irShape === 'rigid', layout = rigid ? window.IRCore.rigidLayout(S.settings.irLeds, diameter) : window.IRCore.layout(S.settings.irLeds, diameter), radius = diameter / 2;
+  x.fillStyle = '#080b10'; x.fillRect(0, 0, canvas.width, canvas.height);
+  const spheres = scene.filter((g) => !hiddenIds.has(g.id)).map((g) => ({ ...g, camera: C.compose(inv, g) })).sort((a, b) => b.camera.t[2] - a.camera.t[2]);
+  for (const sphere of spheres) {
+    const center = C.project(cam, sphere.camera.t);
+    if (!center || sphere.camera.t[2] <= radius) continue;
+    const pr = Math.sqrt(cam.fx * cam.fy) * radius / Math.sqrt(sphere.camera.t[2] ** 2 - radius ** 2);
+    // The housing stays below the detector threshold, including at its silhouette.
+    if (!rigid) { x.beginPath(); x.arc(center[0], center[1], pr, 0, 2 * Math.PI); x.fillStyle = '#151a20'; x.fill(); }
+    else {
+      const points = layout.map((p) => C.project(cam, C.compose(sphere.camera, { R: [1,0,0,0,1,0,0,0,1], t: p }).t));
+      x.strokeStyle = '#1d252d'; x.lineWidth = 1;
+      for (let i = 0; i < layout.length; i++) {
+        const neighbours = layout.map((p, j) => ({ j, d: C.norm(C.sub(p, layout[i])) })).filter((p) => p.j !== i).sort((a,b) => a.d-b.d).slice(0,2);
+        for (const { j } of neighbours) if (j > i && points[i] && points[j]) { x.beginPath(); x.moveTo(...points[i]); x.lineTo(...points[j]); x.stroke(); }
+      }
+    }
+    for (const p of layout) {
+      const worldNormal = C.mulv(sphere.R, p.map((v) => v / radius));
+      const worldPoint = C.add(sphere.t, C.mulv(sphere.R, p)), toward = C.sub(pose.t, worldPoint);
+      if (!rigid && worldNormal.reduce((s, v, k) => s + v * toward[k], 0) <= 0) continue;
+      const q = C.add(C.mulv(inv.R, worldPoint), inv.t), pixel = C.project(cam, q);
+      if (!pixel) continue;
+      const spot = Math.max(1.15, Math.min(2.4, cam.fx * 0.0009 / q[2] + 0.65));
+      const glow = x.createRadialGradient(pixel[0], pixel[1], 0, pixel[0], pixel[1], spot * 2.2);
+      glow.addColorStop(0, '#fff'); glow.addColorStop(0.43, '#fff');
+      glow.addColorStop(0.65, 'rgba(255,255,255,0.3)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = glow; x.beginPath(); x.arc(pixel[0], pixel[1], spot * 2.2, 0, 2 * Math.PI); x.fill();
+    }
+  }
+}
+// Lens coverage needs target positions at the image edges as well as distinct
+// tilts/depths. Stereo cycles the same physical target through camera frusta;
+// only genuinely overlapping captured views can enter the rig solver.
+function irDemoCalibrationTarget(t, stage = 'lens', cameraIndex = 0, spacing = .015) {
+  const target = window.IRTargetCore.layout(spacing), lens = stage === 'lens';
+  const viewIndex = lens ? cameraIndex : Math.floor(Math.max(0,t) / 8) % DEMO.cams.length, camera = DEMO.cams[viewIndex], cam = DEMO.intr;
+  const z = lens ? .67 + .17 * Math.sin(t * 1.31) : 1.75 + .55 * Math.sin(t * .57);
+  const radius = Math.max(...target.points.map((p) => C.norm(p))), marginX = Math.min(cam.w*.23, cam.fx * radius / z * 1.45 + 15), marginY = Math.min(cam.h*.25, cam.fy * radius / z * 1.45 + 15);
+  const period = lens ? 2.6 : 3.7, cycle = Math.max(0, t) / period, sweep = cycle % 2 < 1 ? cycle % 1 : 1-cycle%1;
+  const rowPhase = cycle / 5, row = Math.floor(cycle) % 6, nextRow = (row+1)%6, blend = Math.min(1, Math.max(0, (cycle%1-.82)/.18));
+  const vertical = lens ? (row*(1-blend)+nextRow*blend)/5 : .5+.47*Math.sin(rowPhase*Math.PI*2+.2);
+  const u = marginX + (cam.w-2*marginX)*sweep, v = marginY + (cam.h-2*marginY)*vertical;
+  const R = C.rodrigues([.52*Math.sin(t*.91), .6*Math.cos(t*.73), .22*Math.sin(t*.61)]);
+  return { layout: target, pose: C.compose(camera, { R, t: [(u-cam.cx)*z/cam.fx,(v-cam.cy)*z/cam.fy,z] }) };
+}
+function renderIrCalibrationTarget(canvas, cameraPose, cam, target) {
+  const x = canvas.getContext('2d'), pose = C.compose(C.inverse(cameraPose), target.pose);
+  x.fillStyle = '#080b10'; x.fillRect(0,0,canvas.width,canvas.height);
+  const points = target.layout.points.map((point) => C.compose(pose,{R:[1,0,0,0,1,0,0,0,1],t:point}).t).filter((point)=>point[2]>.05);
+  for (const point of points) {
+    const pixel = C.project(cam,point); if (!pixel) continue;
+    const spot = Math.max(1.2,Math.min(2.7,cam.fx*.0009/point[2]+.65));
+    const glow = x.createRadialGradient(pixel[0],pixel[1],0,pixel[0],pixel[1],spot*2.2);
+    glow.addColorStop(0,'#fff'); glow.addColorStop(.43,'#fff'); glow.addColorStop(.65,'rgba(255,255,255,.3)'); glow.addColorStop(1,'rgba(255,255,255,0)');
+    x.fillStyle=glow;x.beginPath();x.arc(pixel[0],pixel[1],spot*2.2,0,Math.PI*2);x.fill();
+  }
+}
+async function startIrDemo() {
+  resetTracks(); robotReset();
+  irResetPoseSource();
+  const outs = DEMO.cams.map(() => { const cv = document.createElement('canvas'); cv.width = DEMO.W; cv.height = DEMO.H; return cv; });
+  const t0 = performance.now();
+  const occlusions = new Map();
+  const sceneAt = (time) => typeof S.demo?.sceneOverride === 'function' ? S.demo.sceneOverride(time, demoTags(time)) : demoTags(time);
+  let run = true, lastDraw = 0, boardLoading = false, boardRenderer = null, boardTexture = null, calibrationAt = null, calibrationStage = null;
+  const frameAll = (now) => {
+    if (!run) return;
+    requestAnimationFrame(frameAll);
+    if (now - lastDraw < 30) return;
+    lastDraw = now;
+    const t = (performance.now() - t0) / 1000;
+    const collecting = !!S.irCalibration?.collecting;
+    const stage = S.irCalTarget || 'stereo';
+    if (stage !== calibrationStage) { calibrationStage=stage;calibrationAt=collecting?t:null; }
+    if (collecting && calibrationAt === null) { calibrationAt = t; irResetPoseSource(); }
+    if (!collecting && calibrationAt !== null) { calibrationAt = null; irResetPoseSource(); }
+    if (!collecting && S.settings.irDemoImu !== false) {
+      // A separate, timestamped simulated IMU observes the same motion. It uses the ordinary
+      // source buffer/pairing API; its rotations never enter optical detections as truth.
+      const at = performance.now() / 1000;
+      for (const sphere of sceneAt(t - DEMO_LAG)) feedIRPoseSample(sphere.id, { R: sphere.R, time: at, receivedAt: at, epoch: 'demo:' + t0, source: 'simulated-imu', simulated: true, centered: true, ready: true, sync: 'demo-clock' });
+    }
+    if (S.mode === 'calib' && S.irCalTarget === 'board') {
+      // IR tracking itself needs only Canvas2D. Create the existing perspective board renderer only
+      // when the visitor opens Calibrate; its images still go through ordinary ChArUco detection.
+      if (!boardLoading) {
+        boardLoading = true;
+        requestImage('boardImage', { px: 80 }).then((img) => {
+          if (!run) return;
+          boardRenderer = demoRenderer(DEMO.W, DEMO.H);
+          boardTexture = boardRenderer.texture(grayToCanvas(img, 40));
+        }).catch((e) => { console.warn(e); });
+      }
+      if (!boardTexture) return;
+      const B = demoBoard(t), sq = DEMO.square, m = sq / 2;
+      const P = (a, b) => C.add(C.mulv(B.R, [a, b, 0]), B.t);
+      const quads = [{ tex: boardTexture, corners: [P(-m, -m), P(9 * sq + m, -m), P(9 * sq + m, 6 * sq + m), P(-m, 6 * sq + m)] }];
+      DEMO.cams.forEach((pose, k) => { boardRenderer.render(pose, DEMO.intr, quads); outs[k].getContext('2d').drawImage(boardRenderer.canvas, 0, 0); });
+    } else if (S.mode === 'calib' && (stage === 'lens' || stage === 'stereo') && window.IRTargetCore) {
+      const selected = S.cams.find((camera)=>camera.key===S.irCalibration?.cameraKey), index = selected?.demo ?? 0;
+      const target = irDemoCalibrationTarget(collecting ? (t-calibrationAt)*(S.demo?.calibrationSpeed||1) : .7, stage, index, S.irCalibration?.spacing||.015);
+      DEMO.cams.forEach((pose,k)=>renderIrCalibrationTarget(outs[k],pose,DEMO.intr,target));
+    } else {
+      const scene = collecting ? [irDemoCalibrationSphere(t - calibrationAt)] : sceneAt(t);
+      DEMO.cams.forEach((pose, k) => renderIrDemoFrame(outs[k], pose, DEMO.intr, t, scene, occlusions.get(k)));
+    }
+  };
+  frameAll(performance.now() + 100);
+  S.demo = { ir: true, startedAt: t0 / 1000, sceneOverride: null, sceneAt, occlusions, streams: outs.map((cv) => cv.captureStream(30)), stop() { run = false; irResetPoseSource(); }, atHome: () => demoAtHome((performance.now() - t0) / 1000 - DEMO_LAG) };
+}
 async function startDemo() {
+  if (S.settings.marker === 'ir') return startIrDemo();
   const ids = [0, 1, 2, 3, 4, 5, 6, 7, 8], names = ['Right hand, front', 'Left hand, front', 'Body', 'Right hand, left side', 'Right hand, right side', 'Right hand, top', 'Left hand, left side', 'Left hand, right side', 'Left hand, top'];
   // the demo's names before its hands were named for the body's sides: renamed if still as the demo left them
   const swap = (n) => n.replace(/^(Left|Right) hand/, (x, sd) => (sd === 'Left' ? 'Right' : 'Left') + ' hand');
@@ -234,6 +354,7 @@ function renderSetupRoles() {
 document.querySelectorAll('[data-setn]').forEach((b) => { b.onclick = () => { SETUP.n = +b.dataset.setn; renderSetupRoles(); $('setupShare').hidden = true; }; });
 // the chosen tags into the tag list (named for their roles) and the robot's roles
 function applySetupTags() {
+  if (S.settings.marker === 'ir') return [];
   const list = [], r = S.settings.robot;
   for (const role of setupRoles()) {
     const v = SETUP.vals[role.k];
@@ -271,6 +392,12 @@ function goSetup(step) {
   if (SETUP.step === 1) renderSetupRoles();
 }
 function openSetup(step) {
+  if (S.settings.marker === 'ir') {
+    $('setupDlg').close();
+    document.querySelector('.ir-help').open = true;
+    $('irSettings').scrollIntoView({ block: 'start' });
+    return;
+  }
   SETUP.vals = setupDefaults(); SETUP.step = -1; $('setupShare').hidden = true;
   goSetup(step || 0); paintSetupSw();
   if (!$('setupDlg').open) $('setupDlg').showModal();

@@ -252,7 +252,59 @@ function TagVision(cv, Core) {
     } finally { [ov, iv, K, D, rv, tv, sdI, sdE, pe].forEach((m) => m.delete()); }
   }
 
-  return { FAMILIES, BOARD, QUALITY, setFamily, setRGBA, setGray, detectTags, track, detectBoard, boardPose, boardImage, tagImage, familySize, calibrate };
+  // A metric measured LED target supplies actual XYZ ↔ pixel correspondences.
+  // Withhold complete captures: neighbouring LEDs in a fitted capture are not
+  // independent evidence of the fitted lens' predictive accuracy.
+  function calibratePoints(input, w, h, options) {
+    const finite = (p, n) => Array.isArray(p) && p.length === n && p.every(Number.isFinite);
+    const noncollinear = (points) => { const a = points[0]; return points.some((b) => points.some((c) => { const u = Core.sub(b, a), v = Core.sub(c, a); return Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]) > 1e-10; })); };
+    const views = (input || []).filter((v) => v && Array.isArray(v.objectPoints) && Array.isArray(v.imagePoints) && v.objectPoints.length >= 6 && v.objectPoints.length === v.imagePoints.length && v.objectPoints.every((p) => finite(p, 3)) && noncollinear(v.objectPoints) && v.imagePoints.every((p) => finite(p, 2) && p[0] >= 0 && p[1] >= 0 && p[0] < w && p[1] < h));
+    if (!(w >= 32 && h >= 32) || views.length < 10 || views.length > 300) throw new Error('need 10–300 complete measured LED target views');
+    const initial = options?.initialCam;
+    const guess = initial && initial.fx > 0 && initial.fy > 0 && Number.isFinite(initial.cx) && Number.isFinite(initial.cy) ? initial : Core.guessIntrinsics(w, h, 70);
+    const fit = (captures) => {
+      const ov = new cv.MatVector(), iv = new cv.MatVector(), { K, D } = camMats(guess), rv = new cv.MatVector(), tv = new cv.MatVector(), sdI = new cv.Mat(), sdE = new cv.Mat(), pe = new cv.Mat();
+      try {
+        for (const v of captures) {
+          const om = cv.matFromArray(v.objectPoints.length, 1, cv.CV_32FC3, v.objectPoints.flat()), im = cv.matFromArray(v.imagePoints.length, 1, cv.CV_32FC2, v.imagePoints.flat());
+          ov.push_back(om); iv.push_back(im); om.delete(); im.delete();
+        }
+        const flags = cv.CALIB_FIX_K3 | cv.CALIB_USE_INTRINSIC_GUESS;
+        const criteria = new cv.TermCriteria(cv.TermCriteria_COUNT + cv.TermCriteria_EPS, 100, 1e-10);
+        const rms = cv.calibrateCameraExtended(ov, iv, new cv.Size(w, h), K, D, rv, tv, sdI, sdE, pe, flags, criteria);
+        const k = Array.from(K.data64F), dist = Array.from(D.data64F).slice(0, 5), sd = Array.from(sdI.data64F), poses = [];
+        while (dist.length < 5) dist.push(0);
+        for (let i = 0; i < rv.size(); i++) { const r = rv.get(i), t = tv.get(i); poses.push({ R: Core.rodrigues(Array.from(r.data64F)), t: Array.from(t.data64F) }); r.delete(); t.delete(); }
+        const result = { w, h, fx: k[0], fy: k[4], cx: k[2], cy: k[5], dist, rms, sd: { fx: sd[0], fy: sd[1], cx: sd[2], cy: sd[3] }, perView: Array.from(pe.data64F), views: captures.length, poses, source: 'ir-led-target' };
+        if (![result.fx, result.fy, result.cx, result.cy, rms, ...dist].every(Number.isFinite) || result.fx <= 0 || result.fy <= 0) throw new Error('the LED target does not constrain a finite lens calibration');
+        return result;
+      } finally { [ov, iv, K, D, rv, tv, sdI, sdE, pe].forEach((m) => m.delete()); }
+    };
+    const train = views.filter((_, i) => i % 5 !== 4), held = views.filter((_, i) => i % 5 === 4), trained = fit(train), residuals = [], perView = [];
+    const { K, D } = camMats(trained);
+    try {
+      for (let i = 0; i < held.length; i++) {
+        const v = held[i], om = cv.matFromArray(v.objectPoints.length, 1, cv.CV_32FC3, v.objectPoints.flat()), im = cv.matFromArray(v.imagePoints.length, 1, cv.CV_32FC2, v.imagePoints.flat()), rvec = new cv.Mat(), tvec = new cv.Mat();
+        try {
+          const planar = v.objectPoints.every((p) => Math.abs(p[2] - v.objectPoints[0][2]) < 1e-8);
+          let ok = cv.solvePnP(om, im, K, D, rvec, tvec, false, planar ? cv.SOLVEPNP_IPPE : cv.SOLVEPNP_EPNP);
+          if (!ok) ok = cv.solvePnP(om, im, K, D, rvec, tvec, false, cv.SOLVEPNP_ITERATIVE);
+          if (!ok) continue;
+          const pose = Core.refinePose(trained, v.objectPoints, v.imagePoints, { R: Core.rodrigues(Array.from(rvec.data64F)), t: Array.from(tvec.data64F) });
+          if (!pose || !Number.isFinite(pose.rms)) continue;
+          const errors = v.objectPoints.map((p, j) => { const local = Core.add(Core.mulv(pose.R, p), pose.t), pixel = local[2] > 0 && Core.project(trained, local); return pixel ? Math.hypot(pixel[0] - v.imagePoints[j][0], pixel[1] - v.imagePoints[j][1]) : NaN; });
+          if (!errors.every(Number.isFinite)) continue;
+          residuals.push(...errors); perView.push({ index: i * 5 + 4, sampleCount: errors.length, rmsPx: Math.sqrt(errors.reduce((s, e) => s + e * e, 0) / errors.length) });
+        } finally { [om, im, rvec, tvec].forEach((m) => m.delete()); }
+      }
+    } finally { K.delete(); D.delete(); }
+    const sorted = residuals.slice().sort((a, b) => a - b), final = fit(views);
+    final.validation = { heldOut: true, trainCount: train.length, validationCount: held.length, count: held.length, viewCount: perView.length, sampleCount: residuals.length,
+      rmsPx: residuals.length ? Math.sqrt(residuals.reduce((s, e) => s + e * e, 0) / residuals.length) : null, p95Px: sorted.length ? sorted[Math.floor((sorted.length - 1) * .95)] : null, maxPx: sorted.length ? sorted.at(-1) : null, perView };
+    return final;
+  }
+
+  return { FAMILIES, BOARD, QUALITY, setFamily, setRGBA, setGray, detectTags, track, detectBoard, boardPose, boardImage, tagImage, familySize, calibrate, calibratePoints };
 }
 TagVision.ready = ready;
 return TagVision;
@@ -270,7 +322,8 @@ if (typeof importScripts === 'function' && typeof module === 'undefined') (funct
   const post = (m, t) => self.postMessage(m, t || []);
 
   async function load() {
-    importScripts('tracker-core.js' + self.location.search); // the page's ?v=, so it matches the page's copy
+    importScripts('tracker-core.js' + self.location.search);
+    importScripts('ir-core.js' + self.location.search); // the page's ?v=, so it matches the page's copy
     let lastErr = null;
     for (const u of CV_URLS) {
       try { importScripts(u); lastErr = null; break; } catch (e) { lastErr = e; }
@@ -290,7 +343,7 @@ if (typeof importScripts === 'function' && typeof module === 'undefined') (funct
   // browser without WebCodecs, goes through a canvas. Returns {parts: [{img, x, y, own}], w, h, whole, via}.
   const LUMA = new Set(['I420', 'I420A', 'I422', 'I444', 'NV12']), RGB = { RGBA: [0, 1, 2], RGBX: [0, 1, 2], BGRA: [2, 1, 0], BGRX: [2, 1, 0] };
   async function grey(m) {
-    const rois = m.mode !== 'calib' && m.rois && m.rois.length ? m.rois : null;
+    const rois = m.marker !== 'ir' && m.mode !== 'calib' && m.rois && m.rois.length ? m.rois : null;
     const f = m.frame;
     if (f) {
       const vr = f.visibleRect, W = vr.width, H = vr.height, fmt = f.format;
@@ -362,15 +415,22 @@ if (typeof importScripts === 'function' && typeof module === 'undefined') (funct
           if (m.mode === 'calib') {
             const img = src.parts[0].img, b = V.detectBoard(img), pose = m.square ? V.boardPose(b.ids, b.pts, m.cam, m.square) : null;
             post({ type: 'board', src: m.src, session: m.session, seq: m.seq, time: m.time, w: src.w, h: src.h, ms: performance.now() - t0, ids: b.ids, pts: b.pts, markers: b.markers, pose });
+          } else if (m.marker === 'ir') {
+            const img = src.parts[0].img;
+            const detected = self.IRCore.detectFrame(img.data, src.w, src.h, m.cam, m.ir);
+            post({ type: 'tags', marker: 'ir', epoch: m.epoch, src: m.src, session: m.session, seq: m.seq, time: m.time, w: src.w, h: src.h, ms: performance.now() - t0, tags: [], spheres: detected.spheres, blobs: detected.blobs, searched: 1 });
           } else {
             const r = V.track(src.whole ? src.parts[0].img : src.parts, m.cam, m.sizes, m.defaultSize, m.bodies, m.raw, m.learn);
             const searched = src.whole ? 1 : src.parts.reduce((a, q) => a + q.img.rows * q.img.cols, 0) / (src.w * src.h);
-            post({ type: 'tags', src: m.src, session: m.session, seq: m.seq, time: m.time, w: src.w, h: src.h, ms: performance.now() - t0, tags: r.tags, bodies: r.bodies, rois: src.whole ? null : m.rois, searched });
+            post({ type: 'tags', marker: 'april', epoch: m.epoch, src: m.src, session: m.session, seq: m.seq, time: m.time, w: src.w, h: src.h, ms: performance.now() - t0, tags: r.tags, bodies: r.bodies, rois: src.whole ? null : m.rois, searched });
           }
         } finally { for (const q of src.parts) if (q.own) q.img.delete(); }
       } else if (m.type === 'calibrate') {
         const c = V.calibrate(m.views, m.w, m.h, m.square);
         post({ type: 'calibrated', calib: c });
+      } else if (m.type === 'calibrateIR') {
+        const calib = V.calibratePoints(m.views, m.w, m.h, { initialCam: m.initialCam });
+        post({ type: 'calibratedIR', calib, requestId: m.requestId, key: m.key, session: m.session, epoch: m.epoch });
       } else if (m.type === 'boardImage') {
         const b = V.boardImage(m.px);
         post({ type: 'boardImage', img: b, purpose: m.purpose }, [b.data.buffer]);
@@ -380,7 +440,7 @@ if (typeof importScripts === 'function' && typeof module === 'undefined') (funct
       }
     } catch (e) {
       for (const x of [m.bitmap, m.frame]) if (x) try { x.close(); } catch (_) { /* already closed */ }
-      post({ type: 'error', of: m.type, src: m.src, session: m.session, seq: m.seq, text: String((e && e.message) || e) });
+      post({ type: 'error', of: m.type, src: m.src, session: m.session, seq: m.seq, requestId: m.requestId, key: m.key, epoch: m.epoch, text: String((e && e.message) || e) });
     }
   };
 })();

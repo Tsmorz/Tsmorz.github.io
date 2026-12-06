@@ -453,7 +453,7 @@ controls:
     the robot, T to reset the table, M to turn its sound on or off. Drag a robot hand
     to move it across the view, scroll on it to open and close
     its gripper, Space to open or close it.'
-  intro: AprilTags drive the grippers. You can also drag a gripper with the mouse.
+  intro: Optical markers drive the grippers. You can also drag a gripper with the mouse.
     Scroll down on it to close, up to open; Space toggles the selected gripper.
   keyboard: Click a gripper to select it, or press 1 for left, 2 for right, 3 for
     both. W/S forward/back, A/D sideways, Q/E lift/lower. In Robot eyes, ↑/↓ lift/lower
@@ -510,7 +510,7 @@ controls_help:
     mouse and keyboard control position and grip.
   note: Movement keys step 12 mm × Movement. Use the Movement slider for smaller steps.
     Mouse and keyboard take over a gripper’s position; choose
-    Resume AprilTags to return position control to your wrist tags. Close with Escape or ×.
+    Resume tracking to return position control to your wrist tags. Close with Escape or ×.
   layout_label: Keyboard layout
   legend: Highlighted keys have a use here. Hover, focus or tap one to see it below.
   scroll_hint: Swipe the keyboard sideways to see every key.
@@ -670,7 +670,7 @@ ui:
   outside: Outside view
   eyes: Robot eyes
   tilt: Head camera tilt
-  tags: Resume AprilTags
+  tags: Resume tracking
   picker: Choose a task
   plan: Step-by-step instructions
   tips: Stuck? Try these hints
@@ -877,10 +877,284 @@ voice:
     a Bluetooth controller, hold its joystick button to talk and release to send.
     Audio is transcribed locally with Whisper.
   commands: Try “Tasks”, “Tracking”, “Calibrate robot”, “Robot eyes”, “Outside view”,
-    “Restart task”, “Next task”, “Fit view” or “Resume AprilTags”. Other speech becomes
+    “Restart task”, “Next task”, “Fit view” or “Resume tracking”. Other speech becomes
     a note.
   transport: Controller audio uses the normal Bluetooth firmware. The separate USB
     / ESB teleoperation image has no microphone stream. Reconnect with Connect Bluetooth
     if an earlier connection did not grant the audio service.
   stop: Stop listening
   cancel: Cancel voice input
+
+marker_tracking:
+  page_title: "Tag Tracker: AprilTags and IR controllers"
+  page_description: Track AprilTags or rigid IR LED shapes with calibrated cameras, paint lens and stereo calibration coverage, and drive controllers in 3D.
+  setup_help: IR setup and limits
+  resumed: Optical markers drive the robot
+  source: Optical tracking
+  april: AprilTags
+  ir: IR LEDs
+  diameter: LED-shell diameter
+  shape: Marker geometry
+  rigid: General rigid shape
+  sphere: Sphere
+  extent: Marker span
+  coverage_painted: 'Painted {count} / {total} image regions'
+  leds: LEDs per object
+  threshold: Brightness threshold
+  controllers: Markers
+  counts:
+  - {value: 2, label: Two controllers}
+  - {value: 3, label: Body and two controllers}
+  acquire: Reacquire identities
+  demo: Try IR demo
+  names: [Right controller, Left controller, Body]
+  help: Place 4–16 LEDs on a rigid shape, or use a 30–50 mm sphere with 12–16 LEDs.
+    General shapes use calibrated multi-camera LED rays and rigid geometry, without a spherical envelope assumption.
+    A measured layout defines a stable object origin and allows model-based position fitting.
+    Without one, the initial origin is the visible LED cloud centre and remains approximate.
+    Keep separate LED spots visible, use short exposure, and paint lens and stereo coverage before tracking.
+    Rotation comes from a paired VQF board or capture IMU; dashed axes show the world reference when it is unavailable.
+  acquire_help: >-
+    Face camera 1 with your right controller on its left and your left controller
+    on its right; keep the body marker between them if used. Separate every object, then
+    reacquire. Every placed camera can maintain a track through occlusion; each controller
+    recovers independently. Identical uncoded layouts still need reacquisition after a long
+    ambiguous crossing.
+  waiting: Waiting for the markers in camera 1. Separate the rigid objects and adjust the brightness threshold.
+  lost: Identity uncertain. Separate the objects in the start pose and press Reacquire identities.
+  mono: Single-camera position estimate · approximate depth · rotation from paired IMU when available
+  stereo: '{count} cameras · triangulated position · rotation from paired IMU when available'
+  april_empty_title: Track AprilTags with your camera
+  april_empty_text: Pick a camera and press Start. Show a printed tag36h11 tag and watch its motion in 3D.
+  empty_title: Track rigid IR LED objects with your cameras
+  empty_text: Choose general rigid geometry or a sphere, enter the marker span and LED count, then start calibrated cameras or try the IR demo. Use two cameras or a measured layout for metric position.
+  export_help: IR exports pair position and fresh IMU rotation at their capture times. JSON includes source, timestamps and epoch; CSV keeps the four quaternion columns. Without a valid paired rotation, JSON orientation is null and CSV quaternion fields are empty.
+
+  shapes: LED tracking view
+  demo_imu: Simulated IMU rotation in demo
+  world_axes: World reference axes
+  imu_axes: IMU orientation
+  traces: LED and centre traces
+  partial: '{active} of {total} controllers visible · other controllers hold independently'
+  uncertain: Ambiguous controller held; separate the objects to recover it.
+  refined: Individual LEDs fitted to rigid geometry
+  led_visual:
+    title: Traces and rigid connections
+    id: LED ID
+    object: Object
+    status: Observation
+    links: Rigid links
+    traces: Coloured traces
+    focus: Inspect LEDs
+    all: All objects
+    observed: Observed
+    predicted: Predicted
+    dormant: Hidden
+    verified: Rigid fit verified
+    unverified: Learning rigid shape
+    none: Separate the rigid objects in two calibrated camera views to learn their LED geometry.
+    link_help: >-
+      Only the motion traces are coloured, with one consistent colour for each tracked LED across cameras and 3D.
+      LED spots and rigid connections stay neutral. Solid links have passed the rigid distance check;
+      dashed points and links are predictions. Internal identities group the LEDs without visible ID labels.
+      Ambiguous matches remain unassigned. Reacquire after a long, ambiguous loss.
+  calibration:
+    title: Paint the camera views with IR LEDs
+    open: IR calibration
+    target: Calibration stage
+    lens: Lens calibration with IR target
+    stereo: Stereo camera placement with IR target
+    camera: Lens camera
+    spacing: Target spacing unit
+    target_download: Download measured target layout
+    target_help: Build the measured 16-LED planar target from the downloadable layout, using the spacing unit above. All 16 LEDs must be visible. This lens step uses a measured target; one unstructured moving light is insufficient for this monocular calibration workflow.
+    metric_help: Coverage measures where you collected data. Accuracy indicators are pixel reprojection errors, including views held out of the solve. Lower is better; they do not certify absolute millimetre accuracy. Stereo depth sensitivity assumes one-pixel noise and excludes lens and baseline errors.
+    metrics_pending: Collect views and solve to compute calibration error.
+    coverage: 'Image coverage {percent}%'
+    coverage_edges: 'Edges visited {count} / 4'
+    diversity: 'Target size range ×{scale} · maximum tilt {tilt}°'
+    lens_count: '{count} target views · at least 12'
+    start_lens: Start lens painting
+    solve_lens: Solve and validate lens
+    painting_lens: Paint every region, especially edges and corners. Tilt the target and vary its distance. Hold the entire target in view.
+    solving: Solving and validating…
+    lens_more: Collect at least 12 views, paint 70% of the image and all four edges, rotate the target at least 15° and vary its apparent size by at least 15%.
+    lens_ready: Ready to solve. Continue painting any empty regions for better image coverage.
+    lens_failed: Lens solve failed or returned an invalid model. Paint more views with different tilts and distances.
+    lens_saved: Lens calibration saved. Review held-out reprojection error, then calibrate stereo placement.
+    lens_fit: 'Lens fit RMS {rms} px · {count} views'
+    lens_validation: 'Held-out lens RMS {rms} px · {count} validation views'
+    lens_uncertainty: 'Estimated focal uncertainty: fx ±{fx} px, fy ±{fy} px'
+    validation_pending: More independent views are needed for held-out validation.
+    stereo_validation: 'Camera {camera}: validation epipolar RMS {rms} px · reprojection RMS {reprojection} px · {count} samples'
+    stereo_fit: 'Camera {camera}: fit epipolar RMS {rms} px · reprojection RMS {reprojection} px · {count} samples'
+    stereo_sensitivity: 'Median parallax {angle}° · estimated depth sensitivity {depth} mm per pixel'
+    spheres: Legacy sphere sweep
+    board: ChArUco lens calibration
+    help: >-
+      First paint the selected lens image with the measured LED target: reach every grid region,
+      including edges and corners, and vary tilt and distance. Then paint the shared stereo views through
+      a three-dimensional volume. The overlay highlights unvisited regions; the cards show coverage for each camera.
+      Measure each camera’s distance from camera 1 to set stereo scale. Calibrate lenses again if focus or zoom changes.
+    baseline: 'Camera 1 to camera {camera}'
+    count: '{count} paired views · at least 24'
+    start: Start stereo painting
+    stop: Stop collecting
+    solve: Solve camera placement
+    sweeping: Paint the shared camera views, including edges and corners, while varying depth. Only the overlapping field of view contributes stereo pairs.
+    one_sphere: Keep one calibration target visible in the shared camera views.
+    changed: Cameras changed. Start a new calibration collection.
+    failed: Could not solve this sweep. Collect a wider volume and try again.
+    solved: 'IR camera placement saved · epipolar RMS {rms} px. Reacquire the controllers in the start pose.'
+    solved_guess: 'Approximate placement saved · epipolar RMS {rms} px. Lens intrinsics are estimated; verify distances before use.'
+    layout_title: Measured LED layout
+    layout_help: Import measured XYZ LED coordinates to define any rigid shape and its origin.
+      A general profile uses ir-led-layout/2; sphere profiles remain compatible. Coordinates are in metres
+      in the IMU neutral axes. To learn from cameras, pair the IMU and rotate the object through all sides
+      in Tracking. Learning starts from the first observed LED cloud origin; measure the profile for a precise controller reference.
+    marker: Controller
+    import: Import layout JSON
+    learn: Start learning layout
+    save: Save learned layout
+    export: Export layout JSON
+    clear: Clear layout
+    layout_progress: '{count} distinct LEDs · {samples} paired samples'
+    layout_learning: Return to Tracking and rotate this rigid object with its IMU paired and centred.
+    layout_loaded: LED layout saved. Matching IMU rotation enables model-based refinement.
+    layout_invalid: Need 4–16 measured LED coordinates in metres, with a valid rigid-layout or sphere-layout profile.
+    layout_cleared: Layout cleared. Learn the rigid geometry again with calibrated camera views.
+    errors:
+      baseline: Enter a measured camera-to-camera distance of at least 30 mm.
+      intrinsics: Camera lens models are missing or invalid.
+      samples: Collect at least 24 paired target positions in each camera.
+      spread: Sweep a wider volume, including different depths; a line or flat plane is insufficient.
+      outliers: Too many inconsistent pairs. Keep only one sphere visible and reduce motion blur.
+      geometry: The camera geometry is ambiguous. Sweep at different depths and angles.
+      cheirality: Target positions do not establish which side of the cameras is forward. Collect a new volume.
+      parallax: Move the cameras farther apart for usable parallax.
+      depth: The solved sphere depths are not usable. Verify the baseline and lens models.
+      fit: The ray fit is poor. Check exposure, lens calibration and the target sweep.
+  axes_reference: Reference axes · orientation unavailable
+  axes_measured: Controller axes · measured orientation
+  traces_label: Object and LED trails
+  capture:
+    title: Controller rotation
+    hand: Object
+    unassigned: Not assigned
+    help: Connect the VQF stream over BLE or USB / ESB, assign the right controller, left controller or body,
+      and set neutral while holding that object in its reference pose. Capture USB is the separate raw-IMU
+      route for the two controllers. Solid axes and exported quaternions use fresh paired IMU samples;
+      dashed axes show the world reference when rotation is unavailable. Demo IMUs are labelled simulated.
+    vqf_ble: Connect VQF BLE
+    vqf_serial: Connect VQF USB / ESB
+    vqf_transport_ble: VQF · BLE
+    vqf_transport_serial: VQF · USB
+    vqf_transport_esb: VQF · ESB
+    capture_transport: Raw capture · USB
+    use: Use IMU
+    empty: Connect an IMU stream, assign its object and set neutral.
+    vqf_neutral_help: Assign an object, enable its IMU and hold the reference pose with fresh VQF samples before setting neutral.
+    vqf_neutral_set: VQF neutral set for {object}.
+    vqf_status:
+      unassigned: Assign an object
+      disabled: IMU disabled
+      waiting: Waiting for VQF samples
+      neutral: Hold the reference pose, then set neutral
+      live: Fresh VQF stream · neutral set
+      stale: Waiting for fresh VQF samples
+      recenter: Neutral expired · set neutral again
+  axes_mixed: "Solid: controller axes · dashed: reference"
+  axes_measured_short: Controller axes
+  axes_reference_short: Reference axes
+  axes_mixed_short: 'Solid: controller · dashed: reference'
+  fit_label: Fit
+  fit_help: RMS residual in pixels for image fits and millimetres for individual-LED sphere fits.
+  bearing: Single-camera bearing · depth predicted from the last metric pose
+
+filter_health:
+  title: Filter health
+  object: Tracked object
+  waiting: Waiting for filter measurements
+  bypass: Select Filtered to monitor the estimator
+  no_object: No tracked object
+  position: 'Position uncertainty · 1σ'
+  rotation: 'Orientation uncertainty · 1σ'
+  innovation: Latest innovation · NIS / dof
+  convergence: Settling indicator
+  stable_samples: '{count} / {total} stable position updates'
+  position_settled: Position stable
+  position_settling: Position settling
+  rotation_settled: Orientation stable
+  rotation_settling: Orientation settling
+  optical_age: Last optical correction
+  imu_age: Last IMU update
+  counts: Accepted / rejected
+  restarts: Filter restarts
+  covariance: Covariance
+  covariance_valid: Finite and positive definite
+  covariance_invalid: Invalid covariance
+  unavailable: Unavailable
+  unobserved: Orientation not observed
+  no_restart: No restart
+  restart_reasons:
+    initial: Initial acquisition
+    reinitialize: Reinitialized
+    optical-gap: Optical interruption
+    corner-gap: Optical image interruption
+    optical-outliers: Repeated optical outliers
+    corner-outliers: Repeated image outliers
+    out-of-order: Measurement too old
+    imu-source-change: IMU source or neutral changed
+  history: History
+  history_nis: Innovation · NIS / dof
+  history_position: Position uncertainty · maximum axis, mm
+  history_rotation: Orientation uncertainty · maximum axis, degrees
+  plot_label: Recent filter innovations and uncertainty
+  time_axis: seconds ago
+  plot_empty: Collect measurements to see the filter history.
+  reference: Expected mean ≈ 1
+  accepted: Accepted
+  rejected: Rejected
+  channel: Measurement
+  normalized: NIS / dof
+  residual: Innovation
+  corrections: Correction energy
+  degrees: degrees
+  dof: '{count} dof'
+  gate: 'Gate {value} / dof'
+  no_nis: Not a NIS measurement
+  nis_no_gate: Pre-update NIS · this measurement uses a separate correction gate
+  correction_gate: 'Correction energy gate {value}'
+  corner_fit: 'Whitened corner RMS {value}'
+  imu_optical: IMU propagation + optical position and orientation corrections
+  imu_position: IMU propagation + optical position · optical orientation unobserved
+  optical_only: Optical updates · no fresh IMU
+  simulated: Simulated IMU
+  measured: Live IMU
+  vqf: VQF IMU
+  direct_gyro: Gyroscope rate
+  derived_rate: Rate from orientation increments
+  optical_orientation_age: 'Last optical orientation correction: {age}'
+  export: Download recent metrics CSV
+  export_help: Exports this object's recent filter updates, including rejected measurements and the clock origin for aligning with pose recordings. Pose recording and streaming also carry filter health in JSON.
+  help: >-
+    NIS compares the measurement innovation with the filter's predicted uncertainty, before the correction.
+    Its expected mean per degree of freedom is about 1 when the noise assumptions fit the data.
+    Stability is a consistency heuristic based on recent updates and covariance; it does not certify absolute tracking accuracy.
+    Uncertainty values depend on the assumed sensor noise. Corner correction energy is reported separately from NIS.
+    Uncertainty axes x, y and z use the common camera 1 frame; uncertainty history shows the largest axis.
+  statuses:
+    uninitialized: Waiting
+    settling: Settling
+    tracking: Tracking
+    degraded: Check measurements
+    stale: Optical data stale
+    invalid: Covariance invalid
+  channels:
+    pose: Optical pose
+    position: Optical position
+    corners: Optical image points
+    imuOrientation: IMU orientation
+    imuTilt: IMU tilt
+    imuRate: IMU angular rate
+    markerOrientation: Optical orientation

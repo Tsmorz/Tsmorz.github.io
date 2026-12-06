@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f2ec">
+  <meta name="description" content="Connect P4 IR cameras over USB, watch their webcam preview and keep IMU radio traffic clear of camera WiFi.">
+  <title>IR Tracker · Device workspace</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="updates.css">
+  <link rel="stylesheet" href="controller.css">
+  <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="stereo.css">
+  <link rel="stylesheet" href="voice.css">
+  <link rel="stylesheet" href="controller-health.css">
+  <script src="theme.js"></script>
+  <script defer src="serial.js"></script>
+  <script defer src="webcams.js"></script>
+  <script defer src="page-cache.js"></script>
+  <script defer src="workspace-ui.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="stereo-math.js"></script>
+  <script defer src="stereo-rig.js"></script>
+  <script defer src="stereo-target.js"></script>
+  <script defer src="stereo-session.js"></script>
+  <script defer src="stereo-workspace.js"></script>
+  <script defer src="firmware.js"></script>
+  <script defer src="flasher.js"></script>
+  <script defer src="update-session.js"></script>
+  <script defer src="update-devices.js"></script>
+  <script defer src="updates.js"></script>
+  <script defer src="controller.js"></script>
+  <script defer src="workspace.js"></script>
+  <script defer src="nrf-workspace.js"></script>
+  <script defer src="controller-health.js"></script>
+  <script defer src="camera-audio.js"></script>
+  <script defer src="camera-audio-workspace.js"></script>
+  <script defer src="voice-notes.js"></script>
+  <script defer src="computer-audio.js"></script>
+  <script defer src="voice-workspace.js"></script>
+</head>
+<body class="dashboard-page">
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="IR Tracker workspace home"><img src="icon.svg" width="34" height="34" alt=""><span>IR TRACKER <small>DEVICE WORKSPACE</small></span></a>
+    <nav class="workspace-tabs" role="tablist" aria-label="Device workspace">
+      <button type="button" class="workspace-tab" id="workspaceTab" role="tab" aria-selected="true" aria-controls="workspacePanel">View</button>
+      <button type="button" class="workspace-tab" id="cameraToolsTab" role="tab" aria-selected="false" aria-controls="cameraToolsPanel" tabindex="-1">Camera</button>
+      <button type="button" class="workspace-tab" id="nrfTab" role="tab" aria-selected="false" aria-controls="nrfPanel" tabindex="-1">Controllers</button>
+      <button type="button" class="workspace-tab" id="updatesTab" role="tab" aria-selected="false" aria-controls="updatesPanel" tabindex="-1">Updates</button>
+    </nav>
+    <div class="top-actions"><span class="offline-state" id="offlineState" role="status">Checking page cache…</span><button type="button" class="button quiet voice-open" id="voiceOpen">Voice &amp; notes</button><button type="button" class="button quiet square" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">◐</button></div>
+  </header>
+  <main>
+    <section id="workspacePanel" role="tabpanel" aria-labelledby="workspaceTab">
+    <div class="workspace-heading">
+      <button type="button" class="button primary" id="connectCamera"><span aria-hidden="true">＋</span> Connect controls</button>
+    </div>
+    <div class="notice error" id="browserNotice" role="alert" hidden></div>
+    <div class="notice" id="connectionMessage" role="status" hidden></div>
+    <div class="workspace">
+      <section class="preview-panel panel" aria-labelledby="previewHeading">
+        <div class="panel-heading"><h2 id="previewHeading">USB picture</h2><span class="status-pill" id="previewState">NOT CONNECTED</span></div>
+        <div class="preview-controls preview-toolbar" id="previewToolbar">
+          <label class="select-label preview-mode-label" for="previewMode">View<select id="previewMode" aria-label="Camera view mode"><option value="single">Single camera</option><option value="stereo">Stereo pair</option></select></label>
+          <button type="button" class="button quiet" id="stereoSetup">Stereo setup</button>
+          <button type="button" class="button quiet" id="previewFullscreen" disabled>Full screen</button>
+          <button type="button" class="button quiet" id="stopWebcam" hidden>Stop</button>
+          <span class="status-pill warn" id="stereoPreviewState" hidden>PREVIEW · TIMING NOT VERIFIED</span>
+        </div>
+        <div class="preview-camera-selectors" aria-label="USB camera selection">
+          <div class="preview-camera-row" id="leftWebcamControls">
+            <label class="select-label" for="webcamSelect"><span id="leftWebcamLabel">Webcam</span><select id="webcamSelect" aria-label="Left USB webcam"><option value="">Choose webcam…</option></select></label>
+            <button type="button" class="button" id="connectWebcam">Connect webcam</button>
+            <button type="button" class="button quiet preview-camera-stop" id="stopLeftWebcam" aria-label="Stop left webcam" disabled>Stop</button>
+          </div>
+          <div class="preview-camera-row" id="rightWebcamControls" hidden>
+            <label class="select-label" for="webcamRightSelect"><span>Right</span><select id="webcamRightSelect" aria-label="Right USB webcam"><option value="">Choose webcam…</option></select></label>
+            <button type="button" class="button" id="connectRightWebcam">Connect</button>
+            <button type="button" class="button quiet preview-camera-stop" id="stopRightWebcam" aria-label="Stop right webcam" disabled>Stop</button>
+          </div>
+        </div>
+        <div id="viewControllerHealth" class="view-controller-health" aria-live="polite" hidden></div>
+        <p class="panel-note" id="webcamNote">For the picture, use the 4-pin USB connection and choose P4 IR Camera. Camera controls connect separately over USB-C.</p>
+        <p class="message" id="webcamMessage" role="status"></p>
+        <div class="preview-stage" id="previewStage"><div class="preview-cell" id="previewLeftCell"><div class="viewfinder" id="viewfinder">
+          <video id="previewVideo" playsinline muted autoplay hidden aria-label="Selected USB webcam preview"></video>
+          <span class="preview-role" id="previewLeftRole" hidden>LEFT</span>
+          <button type="button" class="button quiet exit-fullscreen" id="exitPreviewFullscreen" hidden>Exit full screen</button>
+          <div class="view-empty" id="previewEmpty"><span class="view-cross" aria-hidden="true">＋</span><h3>A direct view from your camera.</h3><p>Connect its webcam to see a picture here.<br>Serial controls work with or without video.</p></div>
+          <div class="view-corners" aria-hidden="true"></div>
+          <div class="view-caption"><span id="previewSize">USB WEBCAM</span><span id="previewRate">MJPEG</span></div>
+        </div></div><div class="preview-cell" id="previewRightCell" hidden><div class="viewfinder" id="viewfinderRight">
+          <video id="previewRightVideo" playsinline muted autoplay hidden aria-label="Right USB webcam preview"></video><span class="preview-role">RIGHT</span>
+          <div class="view-empty" id="previewRightEmpty"><span class="view-cross" aria-hidden="true">＋</span><h3>The second perspective.</h3><p>Choose another USB camera for the right side.</p></div>
+          <div class="view-corners" aria-hidden="true"></div><div class="view-caption"><span id="previewRightSize">RIGHT CAMERA</span><span id="previewRightRate">NOT CONNECTED</span></div>
+        </div></div></div>
+      </section>
+      <section class="camera-panel" id="viewDevices" aria-labelledby="camerasHeading">
+        <div class="section-heading"><h2 id="camerasHeading">Controls</h2><span class="count" id="cameraCount">0 CONTROLS CONNECTED</span></div>
+        <div id="cameraList"></div>
+        <div class="empty-camera panel" id="camerasEmpty"><div class="empty-icon" aria-hidden="true">↗</div><h3>Connect camera controls.</h3><p>Plug in its USB-C data cable, then choose <strong>Connect controls</strong>. This opens settings and IMU data; the picture uses <strong>Connect webcam</strong>.</p><p class="small">Use Chrome or Edge on a computer. Close any serial monitor using the same port.</p></div>
+      </section>
+    </div>
+    <section class="devices-section" aria-labelledby="devicesHeading">
+      <div class="section-heading"><div><p class="eyebrow">WIRELESS INPUTS</p><h2 id="devicesHeading">IMU devices</h2></div><span class="small budget">100 Hz aggregate declared radio budget per camera</span></div>
+      <div class="device-grid" id="deviceList"></div>
+      <div class="devices-empty panel" id="devicesEmpty"><span class="device-empty-mark" aria-hidden="true">⋯</span><p>Enrolled devices appear when a camera is connected and signed in.<br><span class="small">Device reception and camera capture rates are shown separately.</span></p></div>
+    </section>
+
+    </section>
+    <section id="cameraToolsPanel" class="controller-panel" role="tabpanel" aria-labelledby="cameraToolsTab" hidden>
+      <div class="controller-toolbar"><h2>Camera calibration &amp; settings</h2><a id="cameraToolsStandalone" href="./camera/" target="_blank" rel="noopener">Open in its own tab ↗</a></div>
+      <p id="cameraToolsState" class="message" role="status">Opening camera…</p>
+      <div class="controller-frame-wrap"><iframe id="cameraToolsFrame" title="Camera dashboard and calibration tools" allow="clipboard-write; fullscreen"></iframe></div>
+    </section>
+    <section id="nrfPanel" class="nrf-workspace" role="tabpanel" aria-labelledby="nrfTab" hidden>
+      <p id="controllerState" class="message" role="status">Opening controllers…</p>
+      <a id="controllerStandalone" href="./nrf/" target="_blank" rel="noopener" hidden>Open controllers separately ↗</a>
+      <div id="nrfApp"></div>
+    </section>
+    <section id="updatesPanel" class="updates-panel" role="tabpanel" aria-labelledby="updatesTab" hidden>
+      <div class="updates-heading"><p class="eyebrow">FIRMWARE / LOCAL FILE</p><h1>Device updates</h1><p class="intro">Connected devices appear here. Choose one and drop its firmware.</p></div>
+      <div class="update-device-bar"><label for="updateDevice">Device<select id="updateDevice" aria-label="Device to update"><option value="">Detect connected device…</option></select></label><p id="updateDeviceInfo" role="status">Connect a device to recognize its update options.</p></div>
+      <div id="controllerUpdatesHost" hidden><p id="controllerUpdateState" class="message" role="status">Opening controller updater…</p></div>
+      <div class="updates-grid">
+        <section class="panel update-connection" aria-labelledby="updateConnectionHeading">
+          <div class="panel-heading"><h2 id="updateConnectionHeading">Connection</h2><span class="update-caption">P4 + RADIO</span></div>
+          <div class="update-fields">
+            <div class="update-field-pair"><label for="updateTransport">Update over<select id="updateTransport"><option value="serial">USB serial</option><option value="ota">WiFi OTA</option><option value="recovery">USB recovery</option></select></label><label for="updateTarget">Install on<select id="updateTarget"><option value="p4">P4 camera</option><option value="c5">C5 radio</option><option value="c6">C6 radio</option></select></label></div>
+            <div id="updateSerialFields"><label for="updateSerialCamera">Connected camera<select id="updateSerialCamera"><option value="">Connect camera controls first…</option></select></label><p class="update-field-note">Use the camera’s USB-C connection. C5 and C6 radio images are sent through the P4.</p></div>
+            <div id="updateOtaFields" hidden><label for="updateHost">Camera address<input id="updateHost" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local"></label><p class="update-field-note">Allow local network access if Chrome asks.</p><a id="updateOpenCamera" class="update-device-link" href="#" target="_blank" rel="noopener" hidden>Open camera page ↗</a></div>
+            <div id="updateRecoveryNote" class="update-recovery-note" hidden><label for="updateRecoveryRadio">Camera’s radio<select id="updateRecoveryRadio"><option value="">Choose the board’s radio…</option><option value="c6">C6 radio</option><option value="c5">C5 radio</option></select></label><p><strong>Restore a P4 over USB-C.</strong> Use a complete factory image. Recovery may replace saved settings.</p><p>The four-pin webcam connection cannot flash firmware. If the camera does not enter recovery automatically, hold BOOT while pressing RESET, then release BOOT.</p></div>
+            <label id="updatePasswordRow" class="update-password-row" for="updatePassword">Camera password<input id="updatePassword" type="password" autocomplete="off" maxlength="64"><span class="update-field-note">The password stays in this tab.</span></label>
+            <div class="update-connect-actions"><button type="button" class="button" id="updateConnect">Connect controls</button><button type="button" class="button quiet" id="updateDisconnect" hidden>Disconnect</button></div>
+            <p class="update-connection-info" id="updateConnectionInfo">Choose the camera you want to update.</p>
+            <p class="update-connection-details" id="updateConnectionDetails"></p>
+          </div>
+        </section>
+        <section class="panel update-file-panel" aria-labelledby="updateFileHeading">
+          <div class="panel-heading"><h2 id="updateFileHeading">Firmware image</h2><a class="update-release-link" href="https://github.com/Tsmorz/esp32-p4-ir-tracker/releases" target="_blank" rel="noopener">Camera releases ↗</a></div>
+          <div class="update-file-body">
+            <label id="updateDropzone" class="update-dropzone" for="updateFile"><input id="updateFile" type="file" accept=".bin,application/octet-stream"><span class="update-drop-mark" aria-hidden="true">↓</span><strong>Drop a firmware image here</strong><span>or choose a .bin file</span><span class="update-drop-note">The file stays on this computer until you install it.</span></label>
+            <div id="updateImageSummary" class="update-image-summary" hidden><div class="update-image-title"><span class="update-caption">SELECTED FILE</span><strong id="updateImageName"></strong></div><p id="updateImageDetails" class="update-image-details"></p><dl class="update-hash"><dt>SHA-256</dt><dd id="updateImageHash"></dd></dl></div>
+            <p class="update-field-note" id="updatePreflight">The image and device must match before writing begins. P4 application images, factory images, and radio images have different uses.</p>
+          </div>
+        </section>
+      </div>
+      <section class="panel update-install-panel" aria-labelledby="updateInstallHeading">
+        <div class="update-install-heading"><div><h2 id="updateInstallHeading">Review &amp; install</h2><p>Keep the camera powered and this tab open during the update.</p></div><div class="update-install-actions"><button type="button" class="button primary" id="updateInstall" disabled>Install firmware</button><button type="button" class="button quiet" id="updateCancel" disabled>Cancel</button></div></div>
+        <label class="update-review" for="updateReview"><input id="updateReview" type="checkbox"><span id="updateReviewText">I have checked the selected image and the camera to update.</span></label>
+        <p id="updateStatus" class="update-status" role="status">Choose a connection and drop a firmware file to begin.</p>
+        <div class="update-progress"><progress id="updateProgress" value="0" max="100" aria-label="Firmware update progress"></progress><span id="updateProgressText">0%</span></div>
+        <details class="update-log-details"><summary>Update log</summary><pre id="updateLog" role="log" aria-label="Firmware update log" aria-live="polite"></pre></details>
+      </section>
+    </section>
+  </main>
+  <dialog id="stereoDialog" class="stereo-dialog" aria-labelledby="stereoHeading"></dialog>
+  <footer><span>P4 IR TRACKER <span class="footer-dot">·</span> LOCAL DEVICE CONNECTIONS</span><div class="footer-links"><a href="https://github.com/Tsmorz/esp32-p4-ir-tracker" target="_blank" rel="noopener">Source &amp; firmware ↗</a></div></footer>
+  <noscript><p class="notice error">Enable JavaScript to connect your camera.</p></noscript>
+</body>
+</html>

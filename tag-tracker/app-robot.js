@@ -34,8 +34,8 @@ function robotTake() {
   for (const k of S.hist.ids()) {
     const s = S.hist.latest(k), old = RB.last.get(k);
     if (!s || (old && old.time === s.time)) continue;
-    const R0 = S.tare.get(k);
-    RB.last.set(k, { time: s.time, R: R0 ? C.mul3(R0, s.R) : s.R, t: s.t });
+    const R0 = S.tare.get(k), R = S.settings.marker === 'ir' && !s.orientation && old ? old.R : s.R;
+    RB.last.set(k, { time: s.time, R: R0 ? C.mul3(R0, R) : R, t: s.t });
     RB.seen.add(k);
   }
 }
@@ -44,7 +44,7 @@ function robotTake() {
 // calibrated (side null). Only tracks seen since the page opened (or the frame changed) count. A role set to a tag that
 // is part of an object is that object. The demo's scene is fixed, so it always has its own roles (tag 2 is the chest and
 // the hand cubes are the arms), whatever the setup guide or Settings chose for real tags.
-const robotSet = () => (S.demo ? { ...S.settings.robot, body: '2', left: 'auto', right: 'auto' } : S.settings.robot);
+const robotSet = () => (S.settings.marker === 'ir' ? { ...S.settings.robot, body: (S.demo || S.settings.irControllers === 3) ? '2' : 'none', left: '1', right: '0' } : S.demo ? { ...S.settings.robot, body: '2', left: 'auto', right: 'auto' } : S.settings.robot);
 function roleTrack(v, keys) {
   if (v === 'auto' || v === 'none') return null;
   const k = keys.find((x) => String(x) === v);
@@ -177,7 +177,8 @@ function robotUpdate(now) {
     }
   }
   const arms = tg.arms.map((a) => {
-    const captureR = captureHandRotation(a.side, now * 1000, tg.chest, m);
+    const fusedIR = S.settings.marker === 'ir' && S.tracks.get(a.key)?.orientation;
+    const captureR = fusedIR ? null : captureHandRotation(a.side, now * 1000, tg.chest, m);
     const prev = RB.prev.get(a.key), s = RCORE.ik(m, a.side, a.target, prev && prev.side === a.side ? prev.tag || prev : null, { prefer });
     const tag = { q:s.q, elbow:s.elbow, psi:s.psi };
     if (captureR) Object.assign(s,RCORE.wrist(m,a.side,s.q,C.mul3(C.tr3(tg.chest.R),captureR),prev?.wristInput));

@@ -59,12 +59,12 @@ function saveSettings() { S.settings = C.clampSettings(S.settings); store.set('s
 // the role pickers list Auto, None and every track
 function renderSettings() {
   refreshCameraSettings();
-  const r = S.settings.robot, ref = refKeyNow(), keys = trackKeys().filter((k) => k !== ref);
+  const r = S.settings.marker === 'ir' ? robotSet() : S.settings.robot, ref = refKeyNow(), keys = trackKeys().filter((k) => k !== ref);
   for (const [id, k] of [['roleBody', 'body'], ['roleLeft', 'left'], ['roleRight', 'right']]) {
     const sel = $(id), opts = [['auto', 'Auto'], ['none', 'None'], ...keys.map((x) => [String(x), nameOf(x) + (isBody(x) ? ' (object)' : ` (#${x})`)])];
     if (r[k] !== 'auto' && r[k] !== 'none' && !opts.some((o) => o[0] === r[k])) opts.push([r[k], `${r[k]} (not listed)`]);
     sel.innerHTML = opts.map(([v, t]) => `<option value="${escapeHtml(v)}">${escapeHtml(t)}</option>`).join('');
-    sel.value = r[k];
+    sel.value = r[k]; sel.disabled = S.settings.marker === 'ir';
   }
   const m = RCORE.model(r);
   for (const [id, k] of [['lenUpper', 'upper'], ['lenFore', 'fore'], ['lenHalf', 'half'], ['lenUp', 'up']]) $(id).value = +(m[k] * 100).toFixed(1);
@@ -108,7 +108,7 @@ function tplotSeries(mode, now) {
   if (mode === 'quat') {
     // each sample's sign kept nearest the one before, so the lines don't jump
     let qp = null;
-    return { ...base, rows: a.map((x) => (qp = C.quatNear(C.quatOf(x.R), qp))), names: ['w', 'x', 'y', 'z'], cols: [K.text2, K.x, K.y, K.z], css: ['var(--ink2)', 'var(--x)', 'var(--y)', 'var(--z)'], unit: 'q', fmt: (v) => v.toFixed(3), tipFmt: (v) => v.toFixed(3), fixed: [-1, 1] };
+    return { ...base, rows: a.map((x) => S.settings.marker === 'ir' && !x.orientation ? null : (qp = C.quatNear(C.quatOf(x.R), qp))), names: ['w', 'x', 'y', 'z'], cols: [K.text2, K.x, K.y, K.z], css: ['var(--ink2)', 'var(--x)', 'var(--y)', 'var(--z)'], unit: 'q', fmt: (v) => v.toFixed(3), tipFmt: (v) => v.toFixed(3), fixed: [-1, 1] };
   }
   if (mode === 'velocity') {
     // the change over the last 0.1 s (at least two samples apart), in cm/s: steadier than frame to frame
@@ -202,6 +202,7 @@ function drawTable() {
   const now = performance.now();
   if (now - lastTable < 150) return;
   lastTable = now;
+  if (S.settings.marker === 'ir' && typeof renderIRCapture === 'function') renderIRCapture();
   const t = now / 1000, rows = [];
   for (const tg of S.tags) {
     const seen = S.seen.get(tg.id), fresh = seen && t - seen.wall < 0.3, el = $('seen' + tg.id);
@@ -223,9 +224,9 @@ function drawTable() {
     const sd = tr.cov ? C.sigmaAlong(tr.cov, dir) : !isBody(key) && S.cams[0] ? C.depthNoise(S.cams[0].cam, tr.size || S.settings.tagSize, C.norm(p.t), 0.2) : NaN;
     const speed = tr.v ? C.norm(tr.v) * 100 : NaN;
     const q = C.quatOf(s.R), cell = (v, d, g) => `<td class="num mono${g ? ' g' : ''}">${v.toFixed(d).replace(/^-(0\.0*)$/, '$1')}</td>`;
-    rows.push(`<tr data-key="${key}" aria-selected="${key === S.tplotTag}"><td><span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap"><span class="sw" style="background:${cssColorOf(key)}"></span>${escapeHtml(nameOf(key))}${S.tare.has(key) ? ' <span class="tared">tared</span>' : ''}${S.cams.length > 1 && tr.cams && tr.cams.length ? ` <span class="tared" title="Seen by ${escapeHtml(tr.cams.map((n) => (S.cams[n - 1] ? camName(S.cams[n - 1]) : 'camera ' + n)).join(', '))}">cam ${tr.cams.join(', ')}</span>` : ''}</span></td>` +
-      s.t.map((v, i) => cell(v * 100, 1, !i)).join('') + q.map((v, i) => cell(v, 3, !i)).join('') +
-      `<td class="num mono g">${(C.norm(s.t) * 100).toFixed(1)}</td><td class="num mono">${isFinite(speed) ? speed.toFixed(0) : '—'}</td><td class="num mono">${isFinite(tr.rms) ? tr.rms.toFixed(2) + ' px' : '—'}</td><td class="num mono">${isFinite(sd) ? (sd * 1000).toFixed(1) + ' mm' : '—'}</td></tr>`);
+    rows.push(`<tr data-key="${key}" aria-selected="${key === S.tplotTag}"><td><span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap"><span class="sw" style="background:${cssColorOf(key)}"></span>${escapeHtml(nameOf(key))}${S.tare.has(key) ? ' <span class="tared">tared</span>' : ''}${S.cams.length > 1 && tr.cams && tr.cams.length ? ` <span class="tared cams" data-all="cam ${S.cams.map((camera) => camera.n).join(', ')}" title="Seen by ${escapeHtml(tr.cams.map((n) => (S.cams[n - 1] ? camName(S.cams[n - 1]) : 'camera ' + n)).join(', '))}"><span>cam ${tr.cams.join(', ')}</span></span>` : ''}</span></td>` +
+      s.t.map((v, i) => cell(v * 100, 1, !i)).join('') + q.map((v, i) => tr.positionOnly ? `<td class="num${!i ? ' g' : ''}">—</td>` : cell(v, 3, !i)).join('') +
+      `<td class="num mono g">${(C.norm(s.t) * 100).toFixed(1)}</td><td class="num mono">${isFinite(speed) ? speed.toFixed(0) : '—'}</td><td class="num mono">${isFinite(tr.rms) ? tr.fitUnit === 'm' ? (tr.rms * 1000).toFixed(2) + ' mm' : tr.rms.toFixed(2) + ' px' : '—'}</td><td class="num mono">${isFinite(sd) ? (sd * 1000).toFixed(1) + ' mm' : '—'}</td></tr>`);
   }
   $('tareBtn').disabled = !rows.length;
   $('nowRows').innerHTML = rows.length ? rows.join('') : `<tr><td colspan="12" class="muted">${S.running ? 'No tags in view.' : 'Nothing tracked yet.'}</td></tr>`;
@@ -264,7 +265,10 @@ function setMode(m) {
     S.settings.show3d = 'robot'; S.settings.robot.props = 'arcade';
   } else if (S.tab === 'tasks' && TASK.trackingView) S.settings.show3d = TASK.trackingView;
   document.querySelectorAll('[data-show3d]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.show3d === S.settings.show3d)));
-  S.tab = m; S.mode = m === 'calib' ? 'calib' : 'track';
+  const nextMode = m === 'calib' ? 'calib' : 'track';
+  if (S.settings.marker === 'ir' && S.mode !== nextMode) { resetTracks(); S.seen.clear(); robotReset(); }
+  if (m !== 'calib' && S.irCalibration) S.irCalibration.collecting = false;
+  S.tab = m; S.mode = nextMode;
   for (const t of TABS) { const b = $('tab-' + t); b.setAttribute('aria-selected', String(m === t)); b.tabIndex = m === t ? 0 : -1; }
   if (m !== 'track') setFull(false);
   $('view-track').hidden = m === 'calib';
@@ -280,7 +284,7 @@ function setMode(m) {
     document.querySelector('main').appendChild($('calibCard'));
     renderCalib();
   } else document.querySelector('.col').appendChild($('calibCard'));
-  paintRobotBtns(); clearOverlays(); renderRig();
+  paintRobotBtns(); clearOverlays(); renderRig(); if(typeof renderIRCalibration==='function')renderIRCalibration();
 }
 function stopTaskInput() { TB.grab = null; TB.ptr = null; $('dragPlaneGuide').hidden = true; cancelTaskHaptics(); }
 const TABS = ['calib', 'track', 'tasks'];

@@ -3,13 +3,12 @@
 ## Editing and checking
 
 - Content, task variants, hints and `controls_help` mappings belong in `_data/tag_tasks.yml`, never in markup or JS strings.
-- Classic scripts share one global scope. `app-*.js` may declare functions and wire handlers at load, but cannot read or call later files.
-  Startup calls belong in the boot script at the end of `index.html`. Keep its script order intact.
+- Classic scripts share globals: never read or call later files at load. Put startup in the final `index.html` boot script; preserve script order.
 - Avoid top-level `window` names (`name`, `status`, `stop`, `print`, `on...`).
-- `task versions` also versions dynamic imports; the worker hash includes `tracker-core.js`.
+- `task versions` also versions dynamic imports; the worker hash includes `tracker-core.js` and `ir-core.js`.
 - Keep no-DOM logic in cores. `task check:tag-tracker -- 5j 5k 5q` selects reseeded test sections; time with `budget()`, never `check()`.
 - Build before browser checks. `task shot -- /tag-tracker/ --eval-file script/tag-tracker/<test>.js`
-  fails on page exceptions. Inspect the PNG; repeat with `--phone`. Headless WebGL needs Metal.
+  fails on page exceptions. Inspect the PNG; repeat with `--phone`. Headless macOS WebGL needs Metal; `--diagnostics` reports the backend.
 
 ## Look and navigation
 
@@ -29,17 +28,13 @@ show head tilt only in robot-eye view. Popups close with an accessible ×; do no
 
 - OpenCV.js is pinned to `@techstark/opencv-js@4.12.0-release.1`; Transformers to `4.3.2`, CDN-loaded.
   AprilTags use corner refinement and the half-pixel shift; ChArUco uses DICT_5X5_100 to avoid tag collisions.
-- Poses are always the camera's true poses. Mirror, Flip and Blur affect the picture and overlay only
-  (`TagCore.displayMap`), never detection, fusion, plots, recordings or robot input.
-- Lens calibrations are keyed by the device's own label, never its user-visible name.
-  Tares and robot calibration (`S.tare`, `RB.cal`) stay in memory, not persistent storage.
-- Camera 1 is the common frame. `toRig` transforms sightings; rig calibrations are stored by device
-  key and re-expressed when cameras change order. Unplaced cameras draw only their own poses.
-- Fusion uses every camera's corners (`refineJoint`, `PoseFilter.updateCorners`), with late frames
+- Mirror, Flip and Blur affect only the picture/overlay (`TagCore.displayMap`), never true camera poses, detection, fusion, plots, recordings or robot input.
+- Key lens calibrations by device label, never user-visible name. Keep `S.tare` and `RB.cal` in memory only.
+- Camera 1 is the common frame (`toRig`). Store rigs by device key; re-express after reordering. Unplaced cameras draw only their own poses.
+- AprilTag fusion uses every camera's corners (`refineJoint`, `PoseFilter.updateCorners`), with late frames
   moved using track velocity. Retain model-error noise (`modelPx`, `MODEL_PX`) or calibration error
   makes the filter chase incompatible cameras.
-- Raw uses IPPE; Refined fits on SE(3) from both planar mirror candidates; Filtered chooses among
-  similarly good candidates using the prediction and gates outliers. Preserve covariance checks.
+- AprilTag Raw uses IPPE; Refined fits on SE(3) from both planar mirror candidates; Filtered chooses among similarly good candidates using the prediction and gates outliers. Preserve covariance checks.
 - Rigid objects are solved from all visible corners. Learning stores tag poses relative to the first
   tag and averages on SO(3) × R³; component tags are not also tracked independently.
 - Search windows (`searchPlan`, `planSearch`) must preserve whole-image coordinates and fall back to
@@ -49,18 +44,24 @@ show head tilt only in robot-eye view. Popups close with an accessible ×; do no
 - The three-camera Demo is real rendered input to detection. It overrides saved roles: Body 2,
   Left wrist 1, Right wrist 0. Keep its stationary calibration gate and roughly 20 ms frame delay;
   compare against truth at capture time minus that delay. `demoPose` must avoid joint limits.
+- `IRCore.detectFrame` returns whole-image raw blobs as well as envelope groups; IR ignores AprilTag ROIs. Preserve blob indices through rigid-model splitting and camera/sequence provenance. `memberships` are internal grouping proposals; publish camera `leds` IDs only from a validated current fit, including when reused evidence skips an update.
+- `IRCore.refineRigid` fits general XYZ constellations; marker span never supplies unknown monocular depth. `refineSphere` retains the radius-based mode. Layout v2 uses `localPoints` relative to its measured origin; do not subtract origin twice on export/import. `IRLedCore` model rotation never becomes controller IMU rotation. Hold ambiguous matches and reset models on acquisition/frame changes without recycling internal IDs. Only traces are coloured; LED spots/links stay neutral and carry no active ID labels.
+- `IRTrackingCore.Tracks` seeds image-order identities once, then accepts any placed camera independently. Hold ambiguous identities without freezing peers; never silently relabel uncoded markers after long absence.
+- `IRTargetCore.match` identifies a measured asymmetric 16-LED planar target from pixels. Lens solves require known XYZ/image correspondences and hold out entire poses (`calibrateIR`/`calibratedIR` echo request/key/session/epoch); an unstructured light trajectory cannot solve intrinsics. `IRCalibrationCore.calibrateSweep` solves extrinsics from a broad 3D path and measured baseline. Coverage is acquisition guidance, not accuracy; report held-out pixel error and label depth sensitivity assumptions. Demo truth never enters the solve.
+- Monocular continuity after metric tracking uses a rank-two centre-bearing update, never treats predicted depth as a new measurement.
+- `IRPoseCore` preserves capture-time source/epoch/freshness gates. Filtered IR prefers timestamped, mount-calibrated gyro samples; quaternion increments are the fallback, never another measurement of the same motion. VQF board neutrals are explicit and remain in memory; subtract the wire bias once in `onBatch`. Only current, independently registered asymmetric LED rays can correct orientation. Never reuse an interpolation bracket as new IMU evidence. Preserve provenance in history/JSON; unavailable rotation stays `q: null` (CSV blank).
+- `PoseFilter.diagnostics` never mutates the estimate. Keep pre-update NIS distinct from corner correction energy; covariance and settling are noise-model diagnostics, not absolute accuracy. Store compact capture-time `filterHealth` in history/JSON, never a later snapshot or its full trace.
+- `drawIRView` retains true pixel traces; mirror/flip only drawing. Triads start at fitted centres: measured IMU axes solid, world-reference axes dashed. Worker `epoch` rejects old mode/settings results.
 
 ## Robot, table and input
 
 Keep `MIN_BEND` (straight elbows are singular) and bounded elbow swing. `handIK` stops at feasible shoulder/elbow limits; `slew` cancels outward momentum at hard stops.
 `robot.scale` is shared by the Task sensitivity slider and Tracking's Motion × selector. Scale
-AprilTag translation from calibrated wrist home and incremental mouse/keyboard travel, never wrist
+optical translation from calibrated wrist home and incremental mouse/keyboard travel, never wrist
 rotation or chest motion. Changing gain must not rescale an existing mouse target or reset its IK seed.
 
-Mouse targets (`TB.drive`) are world-fixed until Resume AprilTags or recalibration. `grabPlane` and
-`holdBack` must keep corrections inside the drag plane; reaching an arm limit must not lift its target
-out of that plane. Only the actual gripper is pickable; highlight its palm/rail and fingers, never the arm. Picking, drawing and projection must share the
-head camera, including its tilt. Calibrate robot reads un-tared poses.
+Keep `TB.drive` world-fixed until Resume tracking/recalibration. `grabPlane`/`holdBack` must keep targets in the drag plane even at arm limits.
+Pick/highlight only actual gripper palm/rail/fingers; share the final tilted head camera for picking, drawing and projection. Calibrate robot reads un-tared poses.
 `dragPlaneGuide` projects the locked `TB.grab.n` at the commanded grasp point with the final camera;
 never infer another plane from the pointer or let the guide intercept input.
 
@@ -87,13 +88,12 @@ Keep requested wrist Euler angles unwrapped past stops. Contact reconstruction s
 ## The five tasks
 
 Keep `bowl`, `sort`, `tray`, `pour`, `laundry` freely selectable in order, with one canonical definition each.
-`TaskCore.mission` accepts legacy mode arguments but never changes the task. Retired Small/Full settings
-normalize to `tasks`; keep old score namespaces separate. Changed objectives need new revisions.
+`TaskCore.mission` ignores legacy mode arguments; normalize Small/Full to `tasks` and keep old scores separate.
+Changed objectives need new revisions.
 Restart atomically reseeds robot/props/history. `W.initialize` settles rigid supports with task clocks/mechanisms paused.
 Cancel pointer capture, clear feedback/`ContactSound.reset()`, and abort the old frame before feedback or contact reconstruction.
 
-Guidance reads actual constraints; never move props or award success. Preserve empty-gripper retreat,
-wrong-prop/missing-hand/layer hints and visible destinations/objectives. Start `guidePlan` closed on task placement; repainting must preserve a visitor's choice to expand it.
+Guidance never moves props or awards success. Keep retreat/wrong-prop/missing-hand/layer hints and destinations/objectives. Start `guidePlan` closed; repaint preserves expansion.
 
 `balance` monitors ball/rim geometry every physics substep, including before grasping the tray.
 A rim hit or lost load invalidates the attempt until restart. Require both a clean elevated two-hand
@@ -136,9 +136,8 @@ Scale physical clicks from fixed-substep `event.force`, never render-frame avera
 `TaskHaptics` adapts constant loads toward a faint floor; current force/motion set amplitude, capped at the selected peak (default/max 75%).
 Release cancels capture rumble with TacHammer-only STOP; legacy links preempt with a 1%/6 ms CLICK. `hasRumble` retains cancellation across resets; the inactive UI pump obeys link cadence/freshness and finite expiry.
 No ERM, servo-motion or STOP_ALL writes (STOP_ALL releases a servo). Test pulse uses the selected peak.
-Firmware acquires the power rail. Unmapped, simulated, stale (>500 ms), unready or disconnected boards
-get nothing; drop busy writes, never queue. Reset on task change, off, blur and hidden pages. ACK means
-acceptance, not motion. Keep 100 ms source freshness, 50 ms gateway expiry and 120 ms ACK timeouts.
+Firmware acquires power. Unmapped, simulated, stale (>500 ms), unready or disconnected boards get nothing; drop busy writes, never queue.
+Reset on task change/off/blur/hidden. ACK means acceptance, not motion. Keep 100 ms source freshness, 50 ms gateway expiry and 120 ms ACK timeouts.
 
 Voice preserves Tasks unless switching tabs. PTT follows ACT `keys`, not paused streams. Preserve ordered writes, epoch cancellation, optional `audio_wire.h`/ADPCM; USB/ESB uses the computer mic.
 
@@ -147,5 +146,5 @@ Print at true size, rejecting fit-to-page. Setup applies via Next/Print/phone ac
 
 ## Regression entry points
 
-`teleop.cjs` (5j), `guidance.cjs` (5k), `balance.cjs` (5q), `advanced.cjs` (5l), `controller-link.cjs` (5m), `pour.cjs` (5n), `voice.cjs` (5p). Capture/restart checks cover IMU, neutral, live input and quiet reset; `robot-standing-browser.js` checks preview/task floor equality.
+`ir*.cjs` (5t), `ir-browser.js`; `filter-*.cjs` (5u), `filter-health-browser.js`; `teleop.cjs` (5j), `guidance.cjs` (5k), `balance.cjs` (5q), `advanced.cjs` (5l), `controller-link.cjs` (5m), `pour.cjs` (5n), `voice.cjs` (5p). Capture/restart checks cover IMU, neutral, live input and quiet reset; `robot-standing-browser.js` checks preview/task floor equality.
 Use actual IK/contacts in browser tests: open fully, retreat smoothly. Repeat on a phone; state hardware limits.

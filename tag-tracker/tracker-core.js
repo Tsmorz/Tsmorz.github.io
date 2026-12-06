@@ -123,12 +123,16 @@
   function depthNoise(c, s, z, px) { return (z * z * px) / (c.fx * s) / 2; }
 
   // ---- history: the last few seconds of poses per tag ----
+  function compactFilterHealth(value) {
+    const copy = v => Array.isArray(v) ? v.map(copy) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([key, item]) => [key, copy(item)])) : v;
+    return copy(Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'trace')));
+  }
   function History() { this.tracks = new Map(); }
   History.prototype.push = function (id, time, pose) {
     let a = this.tracks.get(id);
     if (!a) { a = []; this.tracks.set(id, a); }
     if (a.length && time <= a[a.length - 1].time) return; // out of order or repeated frame
-    a.push({ time, R: pose.R, t: pose.t });
+    a.push({ time, R: pose.R, t: pose.t, ...Object.fromEntries(['positionSource','positionViews','positionDepthMeasured'].filter(k=>pose[k]!==undefined).map(k=>[k,pose[k]])), ...(pose.orientation ? { orientation: { ...pose.orientation, R: pose.orientation.R?.slice(), q: pose.orientation.q?.slice() } } : {}), ...(pose.orientationSource ? { orientationSource: pose.orientationSource } : {}), ...(pose.filterHealth ? { filterHealth: compactFilterHealth(pose.filterHealth) } : {}) });
   };
   // Drop samples older than `span` seconds before `now`, and tracks left empty.
   History.prototype.trim = function (now, span) {
@@ -757,10 +761,12 @@
   const STREAM_CSV_HEADER = 't,track,name,x,y,z,qw,qx,qy,qz';
   function csvField(v) { const s = String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   // `view` ('in person' or 'mirror') is the JSON message's too, so a receiver knows which way left is.
+  const POSE_META = ['positionSource','positionViews','positionDepthMeasured','positionTime','orientationTime','orientationSource','orientationEpoch','orientationSimulated','orientationSampleTimes','timeSync','filterHealth'];
+  const poseMeta = (row) => Object.fromEntries(POSE_META.filter((key) => row[key] !== undefined).map((key) => [key, row[key]]));
   function streamMessage(fmt, t, rows, frame, view) {
     const fix = (x, d) => Number(x.toFixed(d)) || 0; // || 0 drops a "-0"
-    if (fmt === 'csv') return rows.map((r) => [t.toFixed(3), r.track, r.name, ...r.p.map((x) => fix(x, 4)), ...r.q.map((x) => fix(x, 5))].map(csvField).join(',') + '\n').join('');
-    return JSON.stringify({ t: fix(t, 3), frame, view: view || 'in person', tracks: rows.map((r) => ({ track: r.track, name: r.name, p: r.p.map((x) => fix(x, 4)), q: r.q.map((x) => fix(x, 5)) })) }) + '\n';
+    if (fmt === 'csv') return rows.map((r) => [t.toFixed(3), r.track, r.name, ...r.p.map((x) => fix(x, 4)), ...(r.q ? r.q.map((x) => fix(x, 5)) : ['', '', '', ''])].map(csvField).join(',') + '\n').join('');
+    return JSON.stringify({ t: fix(t, 3), frame, view: view || 'in person', tracks: rows.map((r) => ({ track: r.track, name: r.name, p: r.p.map((x) => fix(x, 4)), q: r.q ? r.q.map((x) => fix(x, 5)) : null, ...poseMeta(r) })) }) + '\n';
   }
 
   // ---- recordings, notes and voice ----
@@ -793,7 +799,7 @@
     return JSON.stringify({
       format: 'tag-tracker-recording/1', start: fix(rec.start, 3), end: fix(Math.max(rec.end || 0, last), 3),
       notes: notes.map((n) => ({ t: n.t === null ? null : fix(rec.start + n.t, 3), text: n.text })),
-      samples: rec.samples.map((s) => ({ t: fix(s.t, 3), frame: s.frame, view: s.view, tracks: s.rows.map((r) => ({ track: r.track, name: r.name, p: r.p.map((x) => fix(x, 4)), q: r.q.map((x) => fix(x, 5)) })) })),
+      samples: rec.samples.map((s) => ({ t: fix(s.t, 3), frame: s.frame, view: s.view, tracks: s.rows.map((r) => ({ track: r.track, name: r.name, p: r.p.map((x) => fix(x, 4)), q: r.q ? r.q.map((x) => fix(x, 5)) : null, ...poseMeta(r) })) })),
     }, null, 1) + '\n';
   }
   function recordingCsv(rec, notes) {
@@ -835,7 +841,7 @@
     eyes: ['robot eyes', 'first person', 'first person view', 'head camera'],
     outside: ['outside view', 'orbit view', 'external view'],
     next: ['next task', 'next exercise'],
-    tags: ['resume april tags', 'resume apriltags', 'tags drive'],
+    tags: ['resume tracking', 'resume ir tracking', 'markers drive', 'resume april tags', 'resume apriltags', 'tags drive'],
     calib: ['calibrate', 'calibration', 'calibrating', 'calibrate camera', 'calibrate the camera', 'calibrate cameras'],
     stream: ['stream', 'streaming', 'streams'],
     record: ['record', 'start recording', 'start a recording', 'start the recording', 'start record', 'new recording', 'begin recording'],
@@ -893,21 +899,83 @@
   // acceleration (rad²/s³): bigger follows faster motion, smaller smooths more.
   function PoseFilter(opts) {
     this.o = Object.assign({ qa: 4, qw: 40, gate: 40, maxGap: 0.5, lateBy: 0.1, floorP: 1e-6, floorR: 1e-5, maxMiss: 3, imuFor: 0.5 }, opts || {});
-    this.x = null;
+    this.reset();
   }
-  PoseFilter.prototype.reset = function () { this.x = null; this.miss = 0; };
+  PoseFilter.prototype.reset = function (reason) {
+    const previous = typeof reason === 'string' && this.health;
+    this.x = null; this.miss = 0; this.lastCam = null;
+    this.health = previous ? { ...previous, restarts: previous.restarts + 1, restartReason: reason, initializedAt: null, stableSamples: 0, opticalSamples: 0, lastPositionStd: null, orientationObserved: false, orientationChannels: [] } : { accepted: 0, rejected: 0, restarts: 0, restartReason: null, initializedAt: null, channels: {}, trace: [], traceTimes: {}, stableSamples: 0, opticalSamples: 0, lastPositionStd: null, orientationObserved: false, orientationChannels: [] };
+  };
+  // Cholesky tests the complete covariance, not only its diagonal. Reporting it
+  // never repairs or otherwise changes an estimate whose covariance is invalid.
+  function covariancePositive(P) {
+    if (!Array.isArray(P) || !P.length || P.some(r => !Array.isArray(r) || r.length !== P.length || r.some(v => !Number.isFinite(v)))) return false;
+    const L = zeros(P.length, P.length);
+    for (let i = 0; i < P.length; i++) for (let j = 0; j <= i; j++) {
+      if (Math.abs(P[i][j] - P[j][i]) > 1e-8 * Math.max(1, Math.abs(P[i][j]), Math.abs(P[j][i]))) return false;
+      let s = P[i][j];
+      for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+      if (i === j) { if (!(s > 0)) return false; L[i][j] = Math.sqrt(s); }
+      else L[i][j] = s / L[j][j];
+    }
+    return true;
+  }
+  PoseFilter.prototype.observeHealth = function (time, channel, accepted, detail) {
+    const h = this.health, d = detail || {}, clean = v => Number.isFinite(v) ? v : null;
+    const s = this.x && this.x.P, sigma = offset => s ? Math.max(...[0, 1, 2].map(i => Math.sqrt(Math.max(0, s[offset + i][offset + i])))) : null;
+    const event = { time, channel, accepted, nis: clean(d.nis), dof: clean(d.dof), nisPerDof: Number.isFinite(d.nis) && d.dof > 0 ? d.nis / d.dof : null, gate: clean(d.gate), correctionGate: clean(d.correctionGate), innovationNorm: clean(d.innovationNorm), positionInnovationM: clean(d.positionInnovationM), rotationInnovationRad: clean(d.rotationInnovationRad), correctionEnergy: clean(d.correctionEnergy), whitenedFit: clean(d.whitenedFit), positionStdM: clean(sigma(0)), rotationStdRad: clean(sigma(6)), reason: d.reason || null };
+    const c = h.channels[channel] || (h.channels[channel] = { accepted: 0, rejected: 0, last: null, lastAcceptedTime: null, lastRejectedTime: null, nisCount: 0, nisSum: 0, meanNisPerDof: null });
+    c[accepted ? 'accepted' : 'rejected']++; h[accepted ? 'accepted' : 'rejected']++; c.last = event;
+    c[accepted ? 'lastAcceptedTime' : 'lastRejectedTime'] = time;
+    if (event.nisPerDof !== null) { c.nisCount++; c.nisSum += event.nisPerDof; c.meanNisPerDof = c.nisSum / c.nisCount; }
+    if (accepted && ['pose', 'corners', 'markerOrientation', 'imuOrientation', 'imuTilt'].includes(channel) && (channel !== 'corners' || d.rotationObserved !== false)) {
+      h.orientationObserved = true;
+      if (!h.orientationChannels.includes(channel)) h.orientationChannels.push(channel);
+    }
+    if (['pose', 'position', 'corners'].includes(channel)) {
+      if (accepted) {
+        const change = h.lastPositionStd > 0 ? Math.abs(event.positionStdM / h.lastPositionStd - 1) : Infinity;
+        const consistent = event.nisPerDof === null ? d.whitenedFit <= 2.5 : event.nisPerDof <= 3;
+        h.stableSamples = consistent && change <= .15 ? h.stableSamples + 1 : 0;
+        h.lastPositionStd = event.positionStdM; h.opticalSamples++;
+      } else h.stableSamples = 0;
+    }
+    // Keep the history useful at IMU rates without letting telemetry grow without
+    // bound. Counters include every update; the graph samples accepted updates at
+    // 20 Hz per channel and retains every rejection.
+    if (!accepted || h.traceTimes[channel] === undefined || time - h.traceTimes[channel] >= .05) {
+      h.trace.push(event); h.traceTimes[channel] = time; if (h.trace.length > 600) h.trace.shift();
+    }
+  };
+  PoseFilter.prototype.diagnostics = function (now, options) {
+    const h = this.health, x = this.x, time = Number.isFinite(now) ? now : x?.time;
+    const age = t => Number.isFinite(time) && Number.isFinite(t) ? Math.max(0, time - t) : null;
+    const baseValid = !!x && covariancePositive(x.P), projected = baseValid && time > x.time ? this.predict(time) : x, P = projected?.P;
+    const std = offset => [0, 1, 2].map(i => Number.isFinite(P?.[offset + i]?.[offset + i]) && P[offset + i][offset + i] >= 0 ? Math.sqrt(P[offset + i][offset + i]) : null);
+    const valid = baseValid && covariancePositive(P), opticalAge = this.lastCam === null ? null : age(this.lastCam), channels = {};
+    for (const [key, value] of Object.entries(h.channels)) channels[key] = { accepted: value.accepted, rejected: value.rejected, meanNisPerDof: value.meanNisPerDof, last: value.last ? { ...value.last } : null, age: age(value.last?.time), lastAcceptedTime: value.lastAcceptedTime, lastRejectedTime: value.lastRejectedTime, acceptedAge: age(value.lastAcceptedTime) };
+    const imuTimes = ['imuOrientation', 'imuTilt', 'imuRate'].map(key => h.channels[key]?.lastAcceptedTime).filter(Number.isFinite);
+    const positionSettled = h.stableSamples >= 12 && valid && opticalAge !== null && opticalAge <= this.o.maxGap;
+    const rotationStdRad = std(6), orientationSettled = h.orientationObserved && rotationStdRad.every(v => v !== null && v < .15);
+    const recent = h.trace.slice(-20), rejectedRecently = recent.filter(e => !e.accepted).length;
+    const status = !x ? 'uninitialized' : !valid ? 'invalid' : opticalAge > this.o.maxGap ? 'stale' : this.miss || rejectedRecently > Math.max(2, recent.length * .25) ? 'degraded' : positionSettled ? 'tracking' : 'settling';
+    return { status, convergence: { settled: positionSettled && orientationSettled, positionSettled, orientationSettled, stableSamples: h.stableSamples, requiredSamples: 12, heuristic: true }, covarianceValid: valid, covarianceTime: projected?.time ?? null, projectionAge: x ? Math.max(0, (projected?.time ?? x.time) - x.time) : null, positionStdM: std(0), rotationStdRad, velocityStdMps: std(3), angularRateStdRadps: std(9), opticalAge, imuAge: imuTimes.length ? age(Math.max(...imuTimes)) : null, lastOpticalTime: this.lastCam, initializedAt: h.initializedAt, accepted: h.accepted, rejected: h.rejected, restarts: h.restarts, restartReason: h.restartReason, orientationObserved: h.orientationObserved, orientationChannels: h.orientationChannels.slice(), channels, ...(options?.trace === false ? {} : { trace: h.trace.map(e => ({ ...e })) }), assumptions: { model: 'constant-velocity', accelerationNoise: this.o.qa, angularAccelerationNoise: this.o.qw, positionVarianceFloor: this.o.floorP, rotationVarianceFloor: this.o.floorR } };
+  };
   PoseFilter.prototype.measCov = function (z) {
     const Rm = z.cov ? z.cov.map((r) => r.slice()) : eye(6).map((r, i) => r.map((v) => v * (i < 3 ? 1e-4 : 1e-3)));
     for (let i = 0; i < 6; i++) Rm[i][i] += i < 3 ? this.o.floorP : this.o.floorR;
     return Rm;
   };
-  PoseFilter.prototype.init = function (time, z) {
+  PoseFilter.prototype.init = function (time, z, reason, positionOnly) {
+    if (this.x) { this.health.restarts++; this.health.restartReason = reason || 'reinitialize'; }
     const P = zeros(12, 12), Rm = this.measCov(z);
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { P[i][j] = Rm[i][j]; P[6 + i][6 + j] = Rm[3 + i][3 + j]; P[i][6 + j] = Rm[i][3 + j]; P[6 + i][j] = Rm[3 + i][j]; }
     for (let i = 0; i < 3; i++) { P[3 + i][3 + i] = 1; P[9 + i][9 + i] = 10; } // up to ~1 m/s and ~3 rad/s, unknown
     this.x = { time, p: z.t.slice(), v: [0, 0, 0], R: z.R.slice(), w: [0, 0, 0], P };
     this.miss = 0;
     this.lastCam = time;
+    this.health.initializedAt = time; this.health.stableSamples = 0; this.health.opticalSamples = 0; this.health.lastPositionStd = null;
+    this.health.orientationObserved = !positionOnly; this.health.orientationChannels = positionOnly ? [] : ['pose'];
   };
   // Predicted state at `time` (does not change the filter).
   PoseFilter.prototype.predict = function (time) {
@@ -925,7 +993,7 @@
   PoseFilter.prototype.innovation = function (pr, z) {
     const y = sub(z.t, pr.p).concat(so3Log(mul3(z.R, tr3(pr.R))));
     const idx = [0, 1, 2, 6, 7, 8], S = madd(idx.map((i) => idx.map((j) => pr.P[i][j])), this.measCov(z)), Si = minv(S);
-    return { y, S, Si, d2: Si ? dot6(y, mv(Si, y)) : Infinity };
+    return { y, S, Si, Rm: this.measCov(z), d2: Si ? dot6(y, mv(Si, y)) : Infinity };
   };
   function dot6(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
   PoseFilter.prototype.correct = function (pr, inn) {
@@ -935,7 +1003,7 @@
     const IKH = eye(12).map((r, i) => r.map((v, j) => v - KH[i][j]));
     this.x = {
       time: pr.time, p: add(pr.p, dx.slice(0, 3)), v: add(pr.v, dx.slice(3, 6)),
-      R: mul3(rodrigues(dx.slice(6, 9)), pr.R), w: add(pr.w, dx.slice(9, 12)), P: sym(mm(IKH, pr.P)),
+      R: mul3(rodrigues(dx.slice(6, 9)), pr.R), w: add(pr.w, dx.slice(9, 12)), P: sym(madd(mm(mm(IKH, pr.P), mT(IKH)), mm(mm(K, inn.Rm), mT(K)))),
     };
   };
   // Take one frame's candidate poses (best fit first). With no track, start one on the best. Otherwise pick,
@@ -947,7 +1015,7 @@
     const best = cands[0];
     // Several cameras deliver frames slightly out of order: one up to `lateBy` seconds older than the state is taken
     // as if at the state's time; anything older restarts the track.
-    if (!this.x || time - this.x.time > this.o.maxGap || this.x.time - time > this.o.lateBy) { this.init(time, best); return { pose: this.pose(), chosen: 0, d2: 0, restarted: true }; }
+    if (!this.x || time - this.x.time > this.o.maxGap || this.x.time - time > this.o.lateBy) { this.init(time, best, !this.x ? 'initial' : time > this.x.time ? 'optical-gap' : 'out-of-order'); return { pose: this.pose(), chosen: 0, d2: 0, restarted: true }; }
     if (time < this.x.time) time = this.x.time;
     const pr = this.predict(time);
     let pick = -1, inn = null;
@@ -958,13 +1026,39 @@
     });
     if (inn.d2 > this.o.gate) {
       this.miss = (this.miss || 0) + 1;
-      if (this.miss >= this.o.maxMiss) { this.init(time, best); return { pose: this.pose(), chosen: 0, d2: inn.d2, restarted: true }; }
+      this.observeHealth(time, 'pose', false, { nis: inn.d2, dof: 6, gate: this.o.gate, positionInnovationM: norm(inn.y.slice(0, 3)), rotationInnovationRad: norm(inn.y.slice(3)), reason: 'innovation-gate' });
+      if (this.miss >= this.o.maxMiss) { this.init(time, best, 'optical-outliers'); return { pose: this.pose(), chosen: 0, d2: inn.d2, restarted: true }; }
       return { pose: null, chosen: -1, d2: inn.d2, rejected: true };
     }
     this.miss = 0;
     this.correct(pr, inn);
     this.lastCam = time;
+    this.observeHealth(time, 'pose', true, { nis: inn.d2, dof: 6, gate: this.o.gate, positionInnovationM: norm(inn.y.slice(0, 3)), rotationInnovationRad: norm(inn.y.slice(3)) });
     return { pose: this.pose(), chosen: pick, d2: inn.d2 };
+  };
+  // A centre is a three-dimensional position observation, not a six-dimensional
+  // pose with an invented neutral orientation. A first centre leaves orientation
+  // unknown; a later IMU/marker update can establish it with its own covariance.
+  PoseFilter.prototype.updatePosition = function (time, z) {
+    if (!Number.isFinite(time) || !z || !Array.isArray(z.t) || z.t.length !== 3 || !z.t.every(Number.isFinite)) return null;
+    const Rm = [0, 1, 2].map(i => [0, 1, 2].map(j => (z.cov?.[i]?.[j] ?? (i === j ? 1e-4 : 0)) + (i === j ? this.o.floorP : 0)));
+    if (!covariancePositive(Rm)) { this.observeHealth(time, 'position', false, { reason: 'measurement-covariance' }); return { pose: null, rejected: true }; }
+    const initialize = reason => {
+      const cov = zeros(6, 6);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] = Rm[i][j] - (i === j ? this.o.floorP : 0);
+      for (let i = 3; i < 6; i++) cov[i][i] = Math.PI * Math.PI;
+      this.init(time, { t: z.t, R: z.R || I3, cov }, reason, true);
+      return { pose: this.pose(), d2: 0, restarted: true };
+    };
+    if (!this.x || time - this.x.time > this.o.maxGap || this.x.time - time > this.o.lateBy) return initialize(!this.x ? 'initial' : time > this.x.time ? 'optical-gap' : 'out-of-order');
+    const result = this.linear(time, [0, 1, 2], pr => sub(z.t, pr.p), Rm, this.o.gate, 'position');
+    if (!result || result.rejected) {
+      this.miss = (this.miss || 0) + 1;
+      if (this.miss >= this.o.maxMiss) return { ...initialize('optical-outliers'), d2: result?.d2 ?? null };
+      return { ...result, pose: null, rejected: true };
+    }
+    this.miss = 0; this.lastCam = Math.max(this.lastCam ?? time, time);
+    return { ...result, pose: this.pose() };
   };
   // The same, but from one camera frame's corners (sightings with dt 0, at `time`) instead of a pose: an iterated
   // error-state update, which is Gauss–Newton on the posterior (Bell and Cathey 1993), relinearising the projection
@@ -977,7 +1071,7 @@
   PoseFilter.prototype.updateCorners = function (time, views, start, opts) {
     const o = Object.assign({ iters: 5, k: 2.5, maxFit: 4 }, opts || {});
     if (!views.length) return null;
-    const restart = () => { if (!start) return null; this.init(time, start); return { pose: this.pose(), d2: 0, restarted: true }; };
+    const restart = () => { if (!start) return null; this.init(time, start, !this.x ? 'initial' : 'corner-gap'); return { pose: this.pose(), d2: 0, restarted: true }; };
     if (!this.x || time - this.x.time > this.o.maxGap || this.x.time - time > this.o.lateBy) return restart();
     let pr, vs = views;
     if (time < this.x.time) { // late: solve at the state's time, the sighting moved back by the state's own motion
@@ -987,15 +1081,22 @@
     const Pi = minv(pr.P);
     if (!Pi) return restart();
     const vel = { v: pr.v, w: pr.w }, idx = [0, 1, 2, 6, 7, 8];
+    // Pre-update NIS uses the unweighted residual and its innovation covariance,
+    // before Huber weighting or relinearisation. Woodbury avoids an inverse the
+    // size of all image points: rᵀ(I + J P Jᵀ)⁻¹r = rᵀr − gᵀ(P⁻¹ + JᵀJ)⁻¹g.
+    const raw = jointSystem(vs, pr.R, pr.p, vel, Infinity), normal = Pi.map(r => r.slice()), gradient = new Array(12).fill(0);
+    if (Number.isFinite(raw.chi)) for (let a = 0; a < 6; a++) { gradient[idx[a]] = raw.g[a]; for (let b = 0; b < 6; b++) normal[idx[a]][idx[b]] += raw.H[a][b]; }
+    const inverseNormal = Number.isFinite(raw.chi) && minv(normal), nis = inverseNormal ? raw.chi - dot6(gradient, mv(inverseNormal, gradient)) : NaN;
+    const priorMetric = { nis: Number.isFinite(nis) && nis >= 0 ? nis : null, dof: raw.n ? 2 * raw.n : null, innovationNorm: Number.isFinite(raw.chi) ? Math.sqrt(raw.chi) : null };
     let e = new Array(12).fill(0), x = pr, A = null, sys = null;
     for (let it = 0; it < o.iters; it++) {
       sys = jointSystem(vs, x.R, x.p, vel, o.k);
-      if (!isFinite(sys.cost)) return this.miss1(time, start);
+      if (!isFinite(sys.cost)) return this.miss1(time, start, undefined, undefined, priorMetric);
       A = Pi.map((r) => r.slice());
       const He = new Array(12).fill(0);
       for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { A[idx[a]][idx[b]] += sys.H[a][b]; He[idx[a]] += sys.H[a][b] * e[idx[b]]; }
       const Ai = minv(A);
-      if (!Ai) return this.miss1(time, start);
+      if (!Ai) return this.miss1(time, start, undefined, undefined, priorMetric);
       const rhs = He.slice();
       for (let a = 0; a < 6; a++) rhs[idx[a]] -= sys.g[a];
       const e2 = mv(Ai, rhs), step = Math.hypot(...e2.map((v, i) => v - e[i]));
@@ -1005,10 +1106,19 @@
       if (step < 1e-9) break;
     }
     const d2 = dot6(e, mv(Pi, e)), fit = Math.sqrt(jointSystem(vs, x.R, x.p, vel, o.k).chi / Math.max(1, 2 * sys.n));
-    if (d2 > this.o.gate || fit > o.maxFit) return this.miss1(time, start, d2);
+    if (d2 > this.o.gate || fit > o.maxFit) return this.miss1(time, start, d2, fit, priorMetric);
     this.miss = 0;
     this.x = Object.assign(x, { P: sym(A) });
     this.lastCam = Math.max(this.lastCam || 0, time);
+    // The IEKF correction-energy gate is not an NIS gate.
+    // A bearing to one local point, or only collinear landmarks, cannot establish
+    // all three rotation components independently of translation.
+    const landmarks = vs.flatMap(v => v.obj), origin = landmarks[0], direction = origin && landmarks.map(p => sub(p, origin)).find(p => norm(p) > 1e-9);
+    const rotationObserved = !!direction && landmarks.some(p => {
+      const q = sub(p, origin), cross = [direction[1] * q[2] - direction[2] * q[1], direction[2] * q[0] - direction[0] * q[2], direction[0] * q[1] - direction[1] * q[0]];
+      return norm(cross) > 1e-12;
+    });
+    this.observeHealth(time, 'corners', true, { ...priorMetric, correctionEnergy: d2, correctionGate: this.o.gate, whitenedFit: fit, rotationObserved });
     return { pose: this.pose(), d2, fit };
   };
   // A motion sensor on the tracked thing (a board lined up with lineUp). Neither starts a track or keeps one alive:
@@ -1018,33 +1128,48 @@
   // `updateTilt`: VQF's orientation (object → rig, through W and M), whose turn about world up (`up`, in the rig) drifts
   // with VQF's heading, so its covariance is sigma² everywhere plus sigmaUp² about `up`. Gated at `gate` (3 dof).
   PoseFilter.prototype.imuOk = function (time) {
-    return this.x && this.lastCam != null && time - this.lastCam < this.o.imuFor && this.x.time - time < this.o.lateBy;
+    return Number.isFinite(time) && this.x && this.lastCam != null && time - this.lastCam < this.o.imuFor && this.x.time - time < this.o.lateBy;
   };
-  PoseFilter.prototype.linear = function (time, idx, resid, Rm, gate) {
+  PoseFilter.prototype.linear = function (time, idx, resid, Rm, gate, channel, detail) {
     const pr = this.predict(Math.max(time, this.x.time)), y = resid(pr);
     const S = madd(idx.map((i) => idx.map((j) => pr.P[i][j])), Rm), Si = minv(S);
-    if (!Si) return null;
+    const metric = { ...detail, nis: Si ? dot6(y, mv(Si, y)) : Infinity, dof: idx.length, gate, innovationNorm: norm(y) };
+    if (!Si || !y.every(Number.isFinite)) { if (channel) this.observeHealth(time, channel, false, { ...metric, reason: 'invalid-innovation' }); return null; }
     const d2 = dot6(y, mv(Si, y));
-    if (gate && d2 > gate) return { rejected: true, d2 };
+    if (gate && d2 > gate) { if (channel) this.observeHealth(time, channel, false, { ...metric, reason: 'innovation-gate' }); return { rejected: true, d2 }; }
     const PHt = pr.P.map((r) => idx.map((j) => r[j])), K = mm(PHt, Si), dx = mv(K, y), KH = zeros(12, 12);
     for (let i = 0; i < 12; i++) for (let a = 0; a < idx.length; a++) KH[i][idx[a]] = K[i][a];
     const IKH = eye(12).map((r, i) => r.map((v, j) => v - KH[i][j]));
-    this.x = { time: pr.time, p: add(pr.p, dx.slice(0, 3)), v: add(pr.v, dx.slice(3, 6)), R: mul3(rodrigues(dx.slice(6, 9)), pr.R), w: add(pr.w, dx.slice(9, 12)), P: sym(mm(IKH, pr.P)) };
-    return { d2 };
+    this.x = { time: pr.time, p: add(pr.p, dx.slice(0, 3)), v: add(pr.v, dx.slice(3, 6)), R: mul3(rodrigues(dx.slice(6, 9)), pr.R), w: add(pr.w, dx.slice(9, 12)), P: sym(madd(mm(mm(IKH, pr.P), mT(IKH)), mm(mm(K, Rm), mT(K)))) };
+    if (channel) this.observeHealth(time, channel, true, metric);
+    return { d2, pose: this.pose() };
   };
-  PoseFilter.prototype.updateRate = function (time, w, sigma) {
+  PoseFilter.prototype.updateRate = function (time, w, sigma, opts) {
     if (!this.imuOk(time)) return null;
-    return this.linear(time, [9, 10, 11], (pr) => sub(w, pr.w), eye(3).map((r) => r.map((v) => v * sigma * sigma)), 0);
+    return this.linear(time, [9, 10, 11], (pr) => sub(w, pr.w), eye(3).map((r) => r.map((v) => v * sigma * sigma)), opts?.gate || 0, 'imuRate');
   };
   PoseFilter.prototype.updateTilt = function (time, R, up, sigma, sigmaUp, gate) {
     if (!this.imuOk(time)) return null;
     const Rm = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? sigma * sigma : 0) + sigmaUp * sigmaUp * up[i] * up[j]));
-    return this.linear(time, [6, 7, 8], (pr) => so3Log(mul3(R, tr3(time < pr.time ? mul3(rodrigues(scale(pr.w, time - pr.time)), pr.R) : pr.R))), Rm, gate || 25);
+    return this.linear(time, [6, 7, 8], (pr) => so3Log(mul3(R, tr3(time < pr.time ? mul3(rodrigues(scale(pr.w, time - pr.time)), pr.R) : pr.R))), Rm, gate || 25, 'imuTilt');
+  };
+  PoseFilter.prototype.updateOrientation = function (time, R, sigma, opts) {
+    if (!this.imuOk(time)) return null;
+    const o = opts || {}, channel = o.channel || 'imuOrientation';
+    const Rm = Array.isArray(sigma) ? sigma.map(r => r.slice()) : eye(3).map(r => r.map(v => v * sigma * sigma));
+    let validR = Array.isArray(R) && R.length === 9 && R.every(Number.isFinite);
+    if (validR) {
+      const orthogonal = mul3(R, tr3(R)), det = R[0] * (R[4] * R[8] - R[5] * R[7]) - R[1] * (R[3] * R[8] - R[5] * R[6]) + R[2] * (R[3] * R[7] - R[4] * R[6]);
+      validR = Math.abs(det - 1) < 1e-4 && orthogonal.every((v, i) => Math.abs(v - I3[i]) < 1e-4);
+    }
+    if (!validR || !covariancePositive(Rm)) { this.observeHealth(time, channel, false, { reason: 'invalid-orientation' }); return { pose: null, rejected: true }; }
+    return this.linear(time, [6, 7, 8], pr => so3Log(mul3(R, tr3(time < pr.time ? mul3(rodrigues(scale(pr.w, time - pr.time)), pr.R) : pr.R))), Rm, o.gate ?? 25, channel);
   };
   // A rejected frame: count it, and restart on `start` after maxMiss in a row.
-  PoseFilter.prototype.miss1 = function (time, start, d2) {
+  PoseFilter.prototype.miss1 = function (time, start, d2, fit, metric) {
     this.miss = (this.miss || 0) + 1;
-    if (this.miss >= this.o.maxMiss && start) { this.init(time, start); return { pose: this.pose(), d2: d2 || 0, restarted: true }; }
+    this.observeHealth(time, 'corners', false, { ...metric, correctionEnergy: d2, whitenedFit: fit, correctionGate: this.o.gate, reason: 'corner-gate' });
+    if (this.miss >= this.o.maxMiss && start) { this.init(time, start, 'corner-outliers'); return { pose: this.pose(), d2: d2 || 0, restarted: true }; }
     return { pose: null, d2: d2 || Infinity, rejected: true };
   };
   PoseFilter.prototype.pose = function () {
@@ -1309,6 +1434,13 @@
 
   // ---- settings ----
   const DEFAULTS = {
+    marker: 'april',
+    irShape: 'rigid',
+    irDiameter: 0.04,
+    irLeds: 14,
+    irThreshold: 220,
+    irControllers: 2,
+    irDemoImu: true,
     family: 'APRILTAG_36h11',
     span: 1.0, // seconds of history plotted
     every: 0.1, // seconds between drawn axes
@@ -1357,6 +1489,11 @@
     const o = Object.assign({}, DEFAULTS, s || {});
     const num = (k, lo, hi) => { const x = Number(o[k]); o[k] = isFinite(x) ? Math.min(hi, Math.max(lo, x)) : DEFAULTS[k]; };
     num('span', 0.1, 30); num('every', 0.01, 10); num('axisLen', 0.001, 2); num('tagSize', 0.005, 2); num('hfov', 20, 170);
+    if (!['april', 'ir'].includes(o.marker)) o.marker = DEFAULTS.marker;
+    if (!['sphere', 'rigid'].includes(o.irShape)) o.irShape = DEFAULTS.irShape;
+    num('irDiameter', 0.03, o.irShape === 'rigid' ? 0.15 : 0.05); num('irLeds', o.irShape === 'rigid' ? 4 : 12, 16); num('irThreshold', 100, 254);
+    o.irLeds = Math.round(o.irLeds); o.irThreshold = Math.round(o.irThreshold);
+    o.irControllers = Number(o.irControllers) === 3 ? 3 : 2; o.irDemoImu = o.irDemoImu !== false;
     if (o.every > o.span) o.every = o.span;
     if (!['raw', 'refined', 'filtered'].includes(o.pose)) o.pose = DEFAULTS.pose;
     if (!MOTION[o.motion]) o.motion = DEFAULTS.motion;

@@ -1,0 +1,2 @@
+The camera dashboard and target are generated from web/ using scripts/web_source.py in the infrared-tracker repository.
+See ../LICENSE.txt and the OFL notices in ../fonts/.

@@ -5,6 +5,7 @@ module.exports=function({check,pending=check}){
   const data=JSON.parse(require('child_process').execFileSync('ruby',['-ryaml','-rjson','-e','puts JSON.generate(YAML.load_file(ARGV[0]))',root+'/_data/tag_tasks.yml']));
   const I=[1,0,0,0,1,0,0,0,1],m=R.model(),G=R.gripper(m),ready=data.ready.joints.map(v=>v*Math.PI/180),home=R.fk(m,1,ready);
   for(const [label,chest,preshape] of [['origin',{R:I,t:[0,0,0]},.003],['translated/rotated',{R:R.Rz(Math.PI/2),t:[0,1.6,0]},.017]]){
+    const started=performance.now();let frames=0;console.log(`  CPU  ${label}: starting physical cuff pickup`);
     const at=p=>C.add(chest.t,C.mulv(chest.R,p)),Rt=C.tr3(chest.R);
     const table={R:chest.R,t:at([home.wrist[0]-.03+.25,0,home.wrist[2]-(G.halfWidth(G.gapMax)+.045)]),size:[.5,.9],thick:.03};
     const g=T.create(data.levels.find(l=>l.id==='laundry'),table,G),W=g.world,c=W.cloths[0],point=c.nodes[c.landmarks.cuffs[0]].p.slice();
@@ -27,6 +28,7 @@ module.exports=function({check,pending=check}){
     });
     W.initialize(robot());
     function step(){
+      frames++;
       seed=R.handIK(m,1,{R:C.mul3(Rt,pose.R),t:C.mulv(Rt,C.sub(pose.t,chest.t))},seed);
       motor=R.slew(motor,seed.q,1/60);W.setRobot(robot());W.step(1/60);
       const fallen=T.fallen(g);if(fallen||W.respawns){neverFallen=false;firstFall??={phase,time:W.time,fallen,respawns:W.respawns};}
@@ -64,5 +66,6 @@ module.exports=function({check,pending=check}){
     phase='release';open=1;for(let i=0;i<80;i++)step();
     check(neverFallen&&!c.pins.size&&W.hands[1].fabricForce===0&&!Object.keys(c.reactions).length,label+': opening releases the patch, squeeze and feedback');
     check(maxRigidForce<P.HAND.force&&maxReaction<P.HAND.force&&maxDeflection<2*P.PRESS&&maxOverlap<.001,label+': slow contact stays within the hand force budget without a recovered wrist kick: '+JSON.stringify({maxRigidForce,maxReaction,maxDeflection,maxOverlap}));
+    console.log(`  CPU  ${label} pickup: ${(performance.now()-started).toFixed(0)} ms; ${frames} frames, ${Math.round(W.time*240)} fixed substeps, ${W.time.toFixed(2)} simulated seconds`);
   }
 };

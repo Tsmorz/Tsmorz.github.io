@@ -28,9 +28,10 @@ const S = {
   res: store.get('res', '1280x720'),
   captureFps: window.TagCameraCore.normalizeFps(store.get('captureFps', 'max')),
   camId: store.get('camId', ''),
-  mode: 'track', tab: 'tasks',
+  mode: 'track', tab: 'tasks', markerEpoch: 0,
   worker: null, ready: false, familyCount: 587,
   // the running cameras (see "cameras" below); the first is camera 1, whose frame the rig and the plot use
+  irCalTarget: 'lens',
   cams: [], running: false, demo: null, firstKey: null, calibCam: 0, calibFor: '',
   // the rig: each camera's saved pose (by camera key); views of the board for placing cameras; fused poses per track
   rig: store.get('rig', null), rigViews: [], lastRig: 0, rigAuto: true, rigFresh: null,
@@ -81,13 +82,13 @@ const isBody = (k) => typeof k === 'string' && k.startsWith('b:');
 const bodyOf = (k) => S.bodies.find((b) => 'b:' + b.id === k || b.id === k) || null;
 const keySort = (a, b) => (isBody(a) - isBody(b)) || String(a).localeCompare(String(b), undefined, { numeric: true });
 const parseKey = (v) => (v === '' || v === null || v === undefined ? null : v.startsWith('b:') ? v : +v);
-function memberIds() { const m = new Set(); for (const b of S.bodies) for (const x of b.members) m.add(x.id); return m; }
-function tagOf(id) { return S.tags.find((t) => t.id === id) || null; }
+function memberIds() { if (S.settings.marker === 'ir') return new Set(); const m = new Set(); for (const b of S.bodies) for (const x of b.members) m.add(x.id); return m; }
+function tagOf(id) { if (S.settings.marker === 'ir') return irTags().find((t) => t.id === id) || null; return S.tags.find((t) => t.id === id) || null; }
 function slotOf(k) { if (isBody(k)) { const b = bodyOf(k); return b ? slotOf(b.members[0].id) : -1; } const t = tagOf(k); return t ? t.slot : -1; }
 function colorOf(k) { const s = slotOf(k); return s >= 0 ? K.slots[s] : K.unknown; }
 function cssColorOf(k) { const s = slotOf(k); return s >= 0 ? `var(--s${s + 1})` : 'var(--unknown)'; }
 function nameOf(k) { if (isBody(k)) { const b = bodyOf(k); return b ? b.name || 'Object' : k; } const t = tagOf(k); return t && t.name ? t.name : '#' + k; }
-function resetTracks() { S.hist.clear(); S.rawHist.clear(); S.filters.clear(); S.tracks.clear(); S.fused.clear(); S.zs.clear(); S.vel.clear(); }
+function resetTracks() { S.hist.clear(); S.rawHist.clear(); S.filters.clear(); S.tracks.clear(); S.fused.clear(); S.zs.clear(); S.vel.clear(); if (typeof resetIRAcquisition === 'function') resetIRAcquisition(); }
 function sizeOf(id) { const t = tagOf(id); return t ? t.size : S.settings.tagSize; }
 function freeSlot() { for (let i = 0; i < SLOTS; i++) if (!S.tags.some((t) => t.slot === i)) return i; return -1; }
 function addTag(id, name) {
@@ -208,13 +209,15 @@ document.querySelectorAll('[data-search]').forEach((b) => {
 });
 function refreshFrameSel() {
   const sel = $('frameSel'), cur = S.settings.frame, mem = memberIds();
+  sel.disabled = S.settings.marker === 'ir';
+  if (S.settings.marker === 'ir') { S.settings.frame = 'camera'; sel.innerHTML = '<option value="camera">Camera</option>'; sel.value = 'camera'; return; }
   sel.innerHTML = '<option value="camera">Camera</option>'
     + S.bodies.map((b) => `<option value="b:${b.id}">${escapeHtml(nameOf('b:' + b.id))} (object)</option>`).join('')
     + S.tags.filter((t) => !mem.has(t.id)).map((t) => `<option value="${t.id}">${escapeHtml(nameOf(t.id))} (#${t.id})</option>`).join('');
   sel.value = [...sel.options].some((o) => o.value === cur) ? cur : 'camera';
   if (sel.value !== cur) { S.settings.frame = sel.value; store.set('settings', S.settings); }
 }
-function setFrame(v) { S.settings.frame = v; store.set('settings', S.settings); resetTracks(); S.tare.clear(); paintTare(); robotReset(); S.view.fitted = false; refreshFrameSel(); refreshTplotSel(); }
+function setFrame(v) { if (S.settings.marker === 'ir') v = 'camera'; S.settings.frame = v; store.set('settings', S.settings); resetTracks(); S.tare.clear(); paintTare(); robotReset(); S.view.fitted = false; refreshFrameSel(); refreshTplotSel(); }
 // ---------------- tare ----------------
 // Re-express a track's stored history under a new tare (null: none), so the trail and the plot change at once.
 function retare(key, R0) {
@@ -234,6 +237,7 @@ $('untareBtn').onclick = clearTare;
 $('frameSel').onchange = () => setFrame($('frameSel').value);
 // the tracks a visitor can pick: objects, and tags that aren't part of one
 function trackKeys() {
+  if (S.settings.marker === 'ir') return irTags().map((t) => t.id);
   const mem = memberIds();
   return [...new Set([...S.bodies.map((b) => 'b:' + b.id), ...S.tags.map((t) => t.id).filter((id) => !mem.has(id)), ...S.hist.ids()])].sort(keySort);
 }

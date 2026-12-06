@@ -1,0 +1,6 @@
+Copyright © 2026 Tsmorz. All rights reserved.
+
+No license to use, copy, change or distribute this code is given.
+
+Third-party components belong to their authors and retain the licenses supplied
+with them. See the README credits and individual component license notices.

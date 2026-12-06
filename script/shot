@@ -13,9 +13,12 @@
 //   --eval-file FILE  run a JavaScript file in the page (same as --eval)
 //   --full            the whole page, not just the viewport
 //   --console         print every console message, not only warnings and errors
+//   --diagnostics     report GPU backend and elapsed load/evaluation/screenshot times
+//   --angle BACKEND   override Chrome's ANGLE backend (default: metal on macOS, Chrome's choice elsewhere)
 // Self-contained pages (no front matter: tag-tracker, glide-path, serial-plotter, ...) are served from the repo as they
 // are; Jekyll pages from _site/, so run `task build` first. Exits 1 if the page threw.
-// Chrome: $CHROME, else the usual macOS install. WebGL runs on the GPU (--use-angle=metal), as the demo needs.
+// Chrome: $CHROME, else the usual macOS install or google-chrome on Linux. Metal is macOS-only;
+// leave other platforms on Chrome's default rather than silently requesting an unavailable GPU backend.
 const fs = require('fs'), path = require('path'), http = require('http'), os = require('os');
 const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -40,6 +43,8 @@ for (let i = 0; i < args.length; i++) {
   }
   else if (a === '--full') opt.full = true;
   else if (a === '--console') opt.console = true;
+  else if (a === '--diagnostics') opt.diagnostics = true;
+  else if (a === '--angle') opt.angle = args[++i];
   else if (a.startsWith('--')) { console.error('unknown option ' + a); process.exit(2); }
   else page = a;
 }
@@ -71,15 +76,17 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = process.env.CHROME || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let chrome, profile, failed = false;
 
 async function main() {
+  const started = performance.now(), timing = (label, since) => { if (opt.diagnostics) console.log(`timing ${label}: ${(performance.now() - since).toFixed(0)} ms`); };
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}${page}`;
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-'));
-  chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--use-angle=metal',
+  const angle = opt.angle || (process.platform === 'darwin' ? 'metal' : null);
+  chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...(angle ? ['--use-angle=' + angle] : []),
     '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', 'about:blank'],
   { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise((res, rej) => {
@@ -100,6 +107,11 @@ async function main() {
   const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
     const id = nextId++; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
+  if (opt.diagnostics) {
+    const { gpu } = await send('SystemInfo.getInfo');
+    console.log('GPU ' + JSON.stringify({ platform: process.platform, angle: angle || 'default', devices: gpu.devices.map(d => d.deviceString), renderer: gpu.auxAttributes?.glRenderer, features: gpu.featureStatus }));
+  }
+  timing('Chrome startup', started);
 
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -126,18 +138,26 @@ async function main() {
   await s('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: opt.phone ? 3 : 1, mobile: !!opt.phone });
   if (opt.phone) await s('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   if (opt.scheme) await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: opt.scheme }] });
+  const loadStarted = performance.now();
   await s('Page.navigate', { url });
   await Promise.race([loadedP, sleep(30000)]);
-  for (const expression of opt.evals) {
+  timing('page load', loadStarted);
+  for (const [index, expression] of opt.evals.entries()) {
+    const evalStarted = performance.now();
     const r = await s('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
     if (r.exceptionDetails) { failed = true; console.log(`EVAL FAILED ${expression}\n    ${(r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text}`); }
     else if (r.result && r.result.value !== undefined) console.log(`eval → ${JSON.stringify(r.result.value)}`);
+    timing('evaluation ' + (index + 1), evalStarted);
   }
+  if (opt.diagnostics) console.log(`configured wait: ${opt.wait} ms`);
   await sleep(opt.wait);
+  const shotStarted = performance.now();
   const shot = await s('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!opt.full });
+  timing('screenshot', shotStarted);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
   console.log(`${failed ? 'FAIL' : 'OK'}: ${page} at ${W}×${H}${opt.scheme ? ' ' + opt.scheme : ''} → ${path.relative(process.cwd(), out)}`);
+  timing('total', started);
   ws.close();
 }
 

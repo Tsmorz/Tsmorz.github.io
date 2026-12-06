@@ -43,16 +43,18 @@ function newBoard(id, name, extra) {
 // one batch from a board, `arrival` on the page's clock (s)
 function onBatch(b, view, arrival) {
   const d = C.decodeImuBatch(view);
-  if (!d || !b.info) return;
+  if (!d || !d.samples.length || !b.info || !Number.isFinite(arrival)) return;
   if (b.lastSeq !== null) { const gap = (d.firstSeq - b.lastSeq - 1) >>> 0; if (gap < 100000) b.lost += gap; }
   b.lastSeq = (d.firstSeq + d.samples.length - 1) >>> 0;
   const ext = d.samples.map((x) => b.clock.unwrap(x.tUs));
   b.clock.add(ext[ext.length - 1], arrival);
   const k = (b.info.gyroDpsPerLsb * Math.PI) / 180, bias = d.biasDps.map((x) => (x * Math.PI) / 180);
-  d.samples.forEach((x, i) => b.buf.push({ t: b.clock.toHost(ext[i]), Q: C.rotOfQuat(x.q), w: x.gyro.map((v, j) => v * k - bias[j]) }));
+  const samples = d.samples.map((x, i) => ({ t: b.clock.toHost(ext[i]), Q: C.rotOfQuat(x.q), q: x.q.slice(), w: x.gyro.map((v, j) => v * k - bias[j]), seq: x.seq, deviceTime: ext[i], receivedAt: arrival, gyroSaturated: x.gyro.some(v => Math.abs(v) >= 32760) }));
+  b.buf.push(...samples);
   const tn = b.buf[b.buf.length - 1].t;
   while (tn - b.buf[0].t > 1.5) b.buf.shift();
   b.n += d.samples.length;
+  if (typeof rememberIRVQFBatch === 'function') rememberIRVQFBatch(b, samples);
   boardLineUp(b);
   boardFuse(b, d.samples.length);
 }
@@ -107,6 +109,7 @@ function pairUp(b, Rc, Q, time) {
 }
 // a lined-up board's batch into its track's filter: the batch's mean turn rate, and its last orientation's tilt
 function boardFuse(b, n) {
+  if (S.settings.marker === 'ir') return; // IR uses explicit neutral and capture-time gyro pairing instead of hand-eye alignment.
   if (!b.use || !b.M || !b.W || b.track === null || S.settings.pose !== 'filtered') return;
   const f = S.filters.get(b.track);
   if (!f || !f.x) return;
@@ -154,6 +157,8 @@ async function connectDevice(device) {
   if (b && ['connecting', 'pairing', 'live'].includes(b.state) && !b.serialLink) return;
   if (!b) b = newBoard(id, device.name || 'nrf-controller-' + id);
   if(b.serialLink){b.serialLink.detach(b.id);b.hapticCharacteristic=null;b.hapticBusy=false;b.hapticRateHz=10;b.transport=null;b.serialRtt=null;b.actuatorDelayMs=null;b.act=null;b.actT=0;b.clock=new C.BoardClock();b.buf=[];b.lastSeq=null;}
+  b.clock = new C.BoardClock(); b.buf = []; b.lastSeq = null;
+  if (typeof resetIRVQFStream === 'function') resetIRVQFStream(b, 'reconnect');
   b.device = device; b.state = 'connecting'; b.err = ''; b.closing = false;
   renderBoards();
   if (!b.listening) { device.addEventListener('gattserverdisconnected', () => boardGone(b)); b.listening = true; }
@@ -182,6 +187,7 @@ async function connectDevice(device) {
   renderBoards();
 }
 function boardGone(b) {
+  if (typeof resetIRVQFStream === 'function') resetIRVQFStream(b, 'disconnected');
   voiceBoardGone(b);
   if (b.closing || b.state === 'error') { if (b.closing) b.state = 'saved'; paintBoards(); return; }
   b.state = 'lost'; b.retries = (b.retries || 0) + 1; paintBoards();
@@ -221,12 +227,13 @@ function renderBoards() {
       <div class="meta"><span class="seen" id="bs-${b.id}"><span class="dot"></span><span></span></span><span id="bl-${b.id}"></span></div>
       ${b.sim ? '' : `<div class="meta"><span id="bg-${b.id}"></span><span style="white-space:nowrap"><button class="btn sm outline" data-a="gopen" title="Open the gripper on your hand fully, then press this">Set open</button><button class="btn sm outline" data-a="gclosed" title="Close the gripper on your hand fully, then press this">Set closed</button></span></div>`}`;
     row.querySelector('select').onchange = (e) => {
+      if (typeof stopIRVQFOrientation === 'function') stopIRVQFOrientation(b);
       b.track = e.target.value === '' ? null : parseKey(e.target.value);
       b.M = null; b.W = null; b.pairs = []; b.rms = null; b.fit = null; boardStore.save(b); renderBoards();
     };
     row.querySelector('[data-haptic-side]').onchange=e=>{b.captureControl?.clear();b.hapticSide=e.target.value;boardStore.save(b);};
-    row.querySelector('[data-a=use]').onclick = () => { b.use = !b.use; boardStore.save(b); renderBoards(); };
-    row.querySelector('[data-a=relearn]').onclick = () => { b.M = null; b.W = null; b.pairs = []; b.rms = null; b.fit = null; b.learn = ''; boardStore.save(b); renderBoards(); };
+    row.querySelector('[data-a=use]').onclick = () => { b.use = !b.use; if (!b.use && typeof stopIRVQFOrientation === 'function') stopIRVQFOrientation(b); boardStore.save(b); renderBoards(); };
+    row.querySelector('[data-a=relearn]').onclick = () => { if (typeof stopIRVQFOrientation === 'function') stopIRVQFOrientation(b); b.M = null; b.W = null; b.pairs = []; b.rms = null; b.fit = null; b.learn = ''; boardStore.save(b); renderBoards(); };
     const rm = row.querySelector('[data-a=rm]');
     if (rm) rm.onclick = () => { voiceBoardGone(b); b.closing = true; if (b.serialLink) b.serialLink.close().catch(()=>{});if (b.device && b.device.gatt.connected) b.device.gatt.disconnect(); S.boards = S.boards.filter((x) => x !== b); renderBoards(); };
     for (const [a, k] of [['gopen', 'open'], ['gclosed', 'closed']]) {

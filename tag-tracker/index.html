@@ -6,8 +6,8 @@ layout: null
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tag Tracker: AprilTag pose in the browser</title>
-<meta name="description" content="Track AprilTags with your webcam, in the browser: name each tag, calibrate the camera, and see the last second of each tag's position and orientation in 3D.">
+<title>{{ site.data.tag_tasks.marker_tracking.page_title }}</title>
+<meta name="description" content="{{ site.data.tag_tasks.marker_tracking.page_description | escape }}">
 <link rel="icon" href="/tag-tracker/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
@@ -138,12 +138,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;
 .flash{position:absolute;inset:0;border:4px solid var(--good);opacity:0;pointer-events:none;transition:opacity .4s}
 .flash.on{opacity:1;transition:none}
 /* several cameras: views arranged like monitors in a display-settings panel (sizes and places set by JS) */
-.stages{position:relative;--sx:1;--sy:1}
+.stages{position:relative;aspect-ratio:16/9;min-height:220px;max-height:62vh;--sx:1;--sy:1}
+#irStatus{min-height:3.1em}
+@media(max-width:720px){.stages.multi{aspect-ratio:16/27;max-height:70vh;max-height:70svh}#irStatus{min-height:4.65em}}
 /* the camera views full screen: the browser's own, else filling the window (.full, as on an iPhone) */
 .camsbox{position:relative}
 .camsbox.full{position:fixed;inset:0;z-index:100}
 .camsbox.full,.camsbox:fullscreen{background:var(--stage)}
-.camsbox.full .stages,.camsbox:fullscreen .stages{position:absolute;inset:0;height:auto!important}
+.camsbox.full .stages,.camsbox:fullscreen .stages{position:absolute;inset:0;height:auto!important;aspect-ratio:auto;min-height:0;max-height:none}
 #camsExit{position:absolute;top:12px;right:12px;z-index:8;background:rgba(12,14,17,.78);color:#fff;border-color:rgba(255,255,255,.5)}
 #camsExit:hover{background:#000}
 html.cams-full,html.cams-full body{overflow:hidden}
@@ -240,6 +242,7 @@ html.bv-open,html.bv-open body{overflow:hidden}
 .brow.board{grid-template-columns:auto minmax(90px,1fr) auto auto auto}
 .brow.board .select{max-width:170px}
 .brow .meta{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;color:var(--muted)}
+@media(max-width:720px){.brow.board{grid-template-columns:auto minmax(0,1fr)}.brow.board>*:nth-child(n+3){grid-column:2/-1}.brow.board .meta,.brow.board .meta>span{min-width:0;overflow-wrap:anywhere}}
 .mtag{font-size:12px;font-weight:600;padding:1px 6px;border:1px solid var(--rule2);color:var(--ink2)}
 .learn{grid-column:2/-1;display:flex;flex-direction:column;gap:6px;font-size:13px}
 .learn .lrow{display:flex;align-items:center;gap:8px}.learn .lrow .mono{width:42px}
@@ -276,6 +279,27 @@ html.bv-open,html.bv-open body{overflow:hidden}
 .nowt tbody tr[aria-selected=true] td{background:var(--well)}
 .nowt tbody tr[aria-selected=true] td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
 .nowt .tared{font-size:11.5px;color:var(--muted);font-weight:550}
+.nowt .cams{display:inline-grid}.nowt .cams::before{content:attr(data-all);visibility:hidden;grid-area:1/1}.nowt .cams>span{grid-area:1/1}
+.filter-health{border-top:1px solid var(--rule);font-size:12px}
+.filter-health>summary{padding:10px 12px;min-height:40px;cursor:pointer;color:var(--ink2)}
+.filter-health>summary strong{font-size:13px;color:var(--ink);margin-right:12px}.filter-health>summary span{display:inline-block;min-width:145px;max-width:calc(100% - 126px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;font-variant-numeric:tabular-nums}
+.filter-health[data-state=tracking]>summary span{color:var(--good)}.filter-health[data-state=degraded]>summary span,.filter-health[data-state=stale]>summary span{color:var(--warn)}.filter-health[data-state=invalid]>summary span{color:var(--crit)}
+.filter-health-body{padding:0 12px 12px;max-height:530px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.filter-health-body>.row{margin-bottom:8px}.filter-health-body .select{max-width:100%}
+.filter-health-body>.field{display:flex;flex-wrap:wrap;gap:8px}.filter-health-body>.field .select{flex:1 1 230px;min-width:0}
+.filter-health-source{margin:6px 0;height:4.65em;overflow:auto;color:var(--muted);line-height:1.55}
+.filter-health-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;margin:0 0 10px}
+.filter-health-metrics>div{border-top:1px solid var(--rule);padding:7px 0;min-height:56px;min-width:0}
+.filter-health-metrics dt{font-size:11px;color:var(--muted);margin-bottom:4px}.filter-health-metrics dd{margin:0;font-size:12px;min-height:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.filter-health-metrics .wide{grid-column:1/-1;min-height:42px}
+.filter-health-plot{position:relative;height:150px;background:var(--well);border:1px solid var(--rule);margin:8px 0 4px}
+.filter-health-plot canvas{position:absolute;inset:0;width:100%;height:100%}
+.filter-health-legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;min-height:18px}.filter-health-legend i{display:inline-block;width:7px;height:7px;background:var(--accent);margin-right:5px}.filter-health-legend .rejected i{background:var(--warn)}
+.filter-health-table{overflow:auto;max-height:174px;margin:8px 0;scrollbar-gutter:stable}
+.filter-health-table table{min-width:570px;font-size:11px}.filter-health-table th,.filter-health-table td{padding:5px 7px;white-space:nowrap;font-variant-numeric:tabular-nums}.filter-health-table th{font-size:10px}.filter-health-table td:first-child{color:var(--ink2)}
+.filter-health-help{margin:8px 0;font-size:11px;line-height:1.5;color:var(--muted)}
+.ir-imu-row{padding:10px 0;border-top:1px solid var(--rule)}.ir-imu-row>.row+.row{margin-top:7px}.ir-imu-row strong{overflow-wrap:anywhere}.ir-imu-row .hint{margin:5px 0;min-height:1.55em}.ir-imu-row .select{max-width:100%}
+@media(max-width:720px){.filter-health-body{max-height:620px}.filter-health-metrics{gap:0 10px}.filter-health>summary span{min-width:0}.filter-health-source{height:7.75em}.filter-health-body>.row{align-items:flex-start}}
 /* on a wide screen the 3D plot and the Now panel fill the window beside the camera, with no scrolling */
 @media (min-width:1001px){
   /* never shorter than its contents, so on a short window the cards push down instead of overlapping */
@@ -284,6 +308,7 @@ html.bv-open,html.bv-open body{overflow:hidden}
   #view-track .card3d .card-h{flex:none}
   #view-track .plot3d{flex:1 1 auto;height:auto;min-height:200px}
   #view-track #nowCard{flex:none}
+  #view-track:has(#nowCard:not([hidden]) #filterHealth[open]){position:static;height:auto}
 }
 @media (min-width:1001px) and (max-height:820px){#view-track .plot3d{min-height:160px}.tplot{height:110px}.nowt{max-height:120px}}
 .tplot canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -450,6 +475,24 @@ body.game-screen .plot3d .help,body.game-screen .plot3d .legend,body.game-screen
 body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #robotPlayControls,body.game-screen .plot3d>.vbtns{display:none!important}
 @media(max-width:1000px) and (min-width:721px){.workbench-guide{width:260px;padding:12px}body.game-screen #view-track .plot3d{left:260px;right:196px}.game-corner{width:196px}.game-actions{padding:8px}.game-tools{grid-template-columns:minmax(0,1fr)}.game-tools #gameController,.game-tools #gameTags{grid-column:auto}}
 @media(max-width:720px){body.game-screen main{padding:10px}#gameHUD{inset:10px}body.game-screen #view-track .plot3d{inset:0 0 44%;height:56%!important}.workbench-guide{top:56%;left:0;right:158px;bottom:0;width:auto;height:44%;padding:12px;border-radius:0 0 0 4px}.workbench-guide .task-times{flex-direction:row;align-items:baseline;gap:10px;flex-wrap:wrap;margin:6px 0}.workbench-guide .task-times time{font-size:18px}.workbench-guide #guideGoals{font-size:11px;line-height:1.2}.workbench-guide h1{font-size:18px;margin:4px 0 6px}.workbench-guide #gameObjective,.workbench-guide #gameChapter{display:none}.workbench-guide #guideGoals{margin:7px 0}.workbench-guide #guideGoals li{padding:2px 0;margin:0}.workbench-guide .live-guide{padding:8px 0;margin:8px 0}.workbench-guide .live-guide p{font-size:13px}.workbench-guide .select{margin-bottom:9px}.game-corner{top:56%;right:0;bottom:0;width:158px}.game-actions{gap:6px;padding:8px;border-radius:0 0 4px 0}.game-tools{grid-template-columns:minmax(0,1fr);gap:4px}.game-tools #gameController,.game-tools #gameTags{grid-column:auto}.game-actions .btn{font-size:12px;min-height:34px;padding:0 6px}.game-adjustment{padding-top:5px}.game-actions input{height:26px}#gameHUD .controller-panel{max-width:calc(100vw - 20px)}}
+.tracking-source{padding:12px;border-bottom:1px solid var(--rule)}
+.tracking-source .row{flex-wrap:wrap;gap:12px}
+body[data-marker="ir"] #calibCard:not([data-ir-target="board"]) .step:not(#irCalibrationPanel){display:none}
+#irCoverageCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:12px 0}
+.ir-coverage-card{padding:10px;border:1px solid var(--rule);background:var(--well)}
+.ir-coverage-card strong{display:block;margin-bottom:6px}.ir-coverage-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;margin:6px 0}
+.ir-coverage-grid i{height:12px;background:var(--panel);border:1px solid var(--rule)}.ir-coverage-grid i.on{background:var(--accentWash);border-color:var(--accent)}
+#irCalMetrics{margin:10px 0;font-variant-numeric:tabular-nums}#irCalMetrics p{margin:4px 0}
+@media(max-width:720px){#irCalibrationPanel>label.field{display:flex;flex-direction:column;align-items:stretch;white-space:normal;width:100%}#irCalTarget{min-width:0;max-width:100%;width:100%}}
+#irLedLegend{max-height:12rem;overflow:auto;font-size:.8rem;margin-top:.5rem}
+#irLedLegend table{width:100%;border-collapse:collapse;text-align:left}
+#irLedLegend th,#irLedLegend td{padding:.3rem .5rem;white-space:nowrap;border-bottom:1px solid var(--rule)}
+#irLedLegend th{position:sticky;top:0;background:var(--panel);z-index:1}
+.ir-help{margin-top:10px;color:var(--ink2)}
+.tracking-source .hint{margin:10px 0 0}
+body[data-marker="ir"] #tagsCard > :not(.bodies),body[data-marker="ir"] #tagsCard > .bodies[aria-labelledby="h-bodies"]{display:none}
+body[data-marker="ir"] #tareBtn,body[data-marker="ir"] #untareBtn{display:none}
+@media(max-width:720px){body[data-marker="ir"] .plot3d .legend .li{display:none}body[data-marker="ir"] .plot3d .legend{left:auto;right:10px;top:54px;max-width:45%}}
 </style>
 </head>
 <body>
@@ -528,6 +571,34 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
         <span class="field"><span id="blurLbl">Blur</span><button id="blurSw" class="switch" role="switch" aria-checked="false" aria-labelledby="blurLbl" title="Blur the picture on this screen, so people's faces and the room don't show (for working in public). Tags are still found in the sharp picture, and their outlines stay sharp."></button></span>
         <button class="btn sm outline sq" id="camsFullBtn" hidden aria-label="Camera views full screen" title="The camera views full screen (Esc to leave)"><svg class="i"><use href="#i-full"/></svg></button>
         <span id="focusWrap" class="field" hidden><span id="focusLbl">Lock focus</span><button id="focusSw" class="switch" role="switch" aria-checked="false" aria-labelledby="focusLbl"></button></span>
+      </div>
+      <div class="tracking-source">
+        <div class="row">
+          <span class="field">{{ site.data.tag_tasks.marker_tracking.source }}
+            <span class="seg sm" role="radiogroup" aria-label="{{ site.data.tag_tasks.marker_tracking.source }}">
+              <button type="button" role="radio" data-marker="april" aria-checked="true">{{ site.data.tag_tasks.marker_tracking.april }}</button>
+              <button type="button" role="radio" data-marker="ir" aria-checked="false">{{ site.data.tag_tasks.marker_tracking.ir }}</button>
+            </span>
+          </span>
+        </div>
+        <div id="irSettings" hidden>
+          <div class="row">
+            <label class="field">{{ site.data.tag_tasks.marker_tracking.shape }} <select id="irShape" class="select sm"><option value="rigid">{{ site.data.tag_tasks.marker_tracking.rigid }}</option><option value="sphere">{{ site.data.tag_tasks.marker_tracking.sphere }}</option></select></label>
+            <label class="field"><span id="irSizeLabel">{{ site.data.tag_tasks.marker_tracking.extent }}</span> <input id="irDiameter" class="input sm num" type="number" min="30" max="150" step="1" value="40"> mm</label>
+            <label class="field">{{ site.data.tag_tasks.marker_tracking.leds }} <input id="irLeds" class="input sm num" type="number" min="12" max="16" step="1" value="14"></label>
+            <label class="field">{{ site.data.tag_tasks.marker_tracking.threshold }} <input id="irThreshold" class="input sm num" type="number" min="100" max="254" step="1" value="220"></label>
+            <label class="field">{{ site.data.tag_tasks.marker_tracking.controllers }} <select id="irControllers" class="select sm">{% for option in site.data.tag_tasks.marker_tracking.counts %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></label>
+            <button type="button" class="btn sm outline" id="irAcquire">{{ site.data.tag_tasks.marker_tracking.acquire }}</button>
+            <button type="button" class="btn sm outline" id="irCalOpen">{{ site.data.tag_tasks.marker_tracking.calibration.open }}</button>
+            <button type="button" class="btn sm outline" id="irShapes">{{ site.data.tag_tasks.marker_tracking.shapes }}</button>
+            <button type="button" class="btn sm outline" id="irDemo">{{ site.data.tag_tasks.marker_tracking.demo }}</button>
+          </div>
+          <label class="field"><input type="checkbox" id="irDemoImu" checked> {{ site.data.tag_tasks.marker_tracking.demo_imu }}</label>
+          <details id="irCapturePanel"><summary>{{ site.data.tag_tasks.marker_tracking.capture.title }}</summary><p class="hint">{{ site.data.tag_tasks.marker_tracking.capture.help }}</p><div class="row"><button class="btn sm outline" id="irVQFBleConnect">{{ site.data.tag_tasks.marker_tracking.capture.vqf_ble }}</button><button class="btn sm outline" id="irVQFSerialConnect">{{ site.data.tag_tasks.marker_tracking.capture.vqf_serial }}</button><button class="btn sm outline" id="irCaptureConnect">{{ site.data.tag_tasks.link.capture }}</button></div><div id="irCaptureBoards"></div><p class="hint" id="irCaptureStatus" role="status"></p></details>
+          <details class="ir-help"><summary>{{ site.data.tag_tasks.marker_tracking.setup_help }}</summary><p class="hint">{{ site.data.tag_tasks.marker_tracking.help }}</p><p class="hint">{{ site.data.tag_tasks.marker_tracking.acquire_help }}</p></details>
+          <details class="ir-help" id="irLedDetails"><summary>{{ site.data.tag_tasks.marker_tracking.led_visual.title }}</summary><p class="hint">{{ site.data.tag_tasks.marker_tracking.led_visual.link_help }}</p><div id="irLedLegend"></div></details>
+          <p class="hint" id="irStatus" role="status" aria-live="polite"></p>
+        </div>
       </div>
       <div class="camsbox" id="camsBox">
         <div class="stages" id="stages"></div>
@@ -629,6 +700,7 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
       <div class="steps">
         <div class="step">
           <h3>What is sent</h3>
+          <p id="irExportHelp" hidden>{{ site.data.tag_tasks.marker_tracking.export_help }}</p>
           <p>One message for every track in view: its key (a tag's ID, or b: and an object's ID), its name, its position in metres and its orientation as a unit quaternion w, x, y, z. The frame is the 3D view's: the camera, or the tag chosen in Relative to, with any tare.</p>
           <div class="row">
             <span class="field">Format
@@ -672,6 +744,23 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
     <section class="card" id="calibCard" role="tabpanel" aria-labelledby="tab-calib" hidden>
       <div class="card-h"><h2 id="h-calib">Calibrate this camera</h2><div class="spacer"></div><span class="small muted" id="calibFor"></span></div>
       <div class="steps">
+        <div class="step" id="irCalibrationPanel" hidden>
+          <h3>{{ site.data.tag_tasks.marker_tracking.calibration.title }}</h3>
+          <p>{{ site.data.tag_tasks.marker_tracking.calibration.help }}</p>
+          <label class="field">{{ site.data.tag_tasks.marker_tracking.calibration.target }} <select class="select sm" id="irCalTarget"><option value="lens">{{ site.data.tag_tasks.marker_tracking.calibration.lens }}</option><option value="stereo">{{ site.data.tag_tasks.marker_tracking.calibration.stereo }}</option><option value="spheres">{{ site.data.tag_tasks.marker_tracking.calibration.spheres }}</option><option value="board">{{ site.data.tag_tasks.marker_tracking.calibration.board }}</option></select></label>
+          <div class="row" style="flex-wrap:wrap" id="irTargetControls"><label class="field">{{ site.data.tag_tasks.marker_tracking.calibration.camera }} <select id="irCalCam" class="select sm"></select></label><label class="field">{{ site.data.tag_tasks.marker_tracking.calibration.spacing }} <input id="irTargetSpacing" class="input sm num" type="number" min="5" max="80" value="15" step="1"> mm</label><button class="btn sm outline" id="irTargetDownload">{{ site.data.tag_tasks.marker_tracking.calibration.target_download }}</button></div>
+          <p class="hint" id="irTargetHelp">{{ site.data.tag_tasks.marker_tracking.calibration.target_help }}</p>
+          <div id="irBaselines" class="row" style="flex-wrap:wrap"></div>
+          <div class="row" style="flex-wrap:wrap"><button class="btn sm primary" id="irCalStart">{{ site.data.tag_tasks.marker_tracking.calibration.start }}</button><button class="btn sm outline" id="irCalStop">{{ site.data.tag_tasks.marker_tracking.calibration.stop }}</button><button class="btn sm primary" id="irCalSolve">{{ site.data.tag_tasks.marker_tracking.calibration.solve }}</button><span id="irCalCount"></span></div>
+          <p id="irCalStatus" class="hint" role="status"></p>
+          <div id="irCoverageCards"></div>
+          <div id="irCalMetrics" role="status" aria-live="polite"></div>
+          <p class="hint">{{ site.data.tag_tasks.marker_tracking.calibration.metric_help }}</p>
+          <details><summary>{{ site.data.tag_tasks.marker_tracking.calibration.layout_title }}</summary><p>{{ site.data.tag_tasks.marker_tracking.calibration.layout_help }}</p>
+          <label class="field">{{ site.data.tag_tasks.marker_tracking.calibration.marker }} <select class="select sm" id="irLayoutMarker">{% for name in site.data.tag_tasks.marker_tracking.names %}<option value="{{ forloop.index0 }}">{{ name }}</option>{% endfor %}</select></label>
+          <div class="row" style="flex-wrap:wrap"><label class="btn sm outline">{{ site.data.tag_tasks.marker_tracking.calibration.import }}<input type="file" id="irLayoutFile" accept="application/json,.json" class="sr"></label><button class="btn sm outline" id="irLayoutLearn">{{ site.data.tag_tasks.marker_tracking.calibration.learn }}</button><button class="btn sm outline" id="irLayoutSave">{{ site.data.tag_tasks.marker_tracking.calibration.save }}</button><button class="btn sm outline" id="irLayoutExport">{{ site.data.tag_tasks.marker_tracking.calibration.export }}</button><button class="btn sm" id="irLayoutClear">{{ site.data.tag_tasks.marker_tracking.calibration.clear }}</button></div><p id="irLayoutStatus" class="hint" role="status"></p></details>
+        </div>
+
         <div class="step">
           <h3><span class="n">1</span>Get the board</h3>
           <p>Print the board at 100% scale on flat, stiff paper, or show it on a tablet or a second monitor (flatter than paper; keep reflections off it). Then measure one square with a ruler or calipers: measure across all 9 squares and divide by 9.</p>
@@ -764,6 +853,7 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
             <option value="0.1">0.1</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="0.75">0.75</option><option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option><option value="3">3</option>
           </select></label>
           <label class="field">Relative to <select id="frameSel" class="select sm"></select></label>
+          <label class="field" id="irFocusField" hidden>{{ site.data.tag_tasks.marker_tracking.led_visual.focus }} <select id="irFocus" class="select sm"><option value="all">{{ site.data.tag_tasks.marker_tracking.led_visual.all }}</option>{% for name in site.data.tag_tasks.marker_tracking.names %}<option value="{{ forloop.index0 }}">{{ name }}</option>{% endfor %}</select></label>
         </div>
       </div>
       <div id="taskPanel" class="task-panel" hidden>
@@ -817,13 +907,38 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
       <div class="nowt" id="tagsNow">
         <table>
           <thead>
-            <tr><th rowspan="2">Tag</th><th class="grp g" colspan="3">Position, cm</th><th class="grp g" colspan="4" title="The orientation as a unit quaternion, w + xi + yj + zk, in the frame of the plot">Orientation, quaternion</th><th class="num g" rowspan="2">Distance</th><th class="num" rowspan="2" title="From the Kalman filter, in cm/s">Speed</th><th class="num" rowspan="2" title="RMS distance between the detected corners and the fitted pose, in pixels">Corner fit</th><th class="num" rowspan="2" title="One standard deviation along the line of sight, from the pose's covariance">± depth</th></tr>
+            <tr><th rowspan="2">Tag</th><th class="grp g" colspan="3">Position, cm</th><th class="grp g" colspan="4" title="The orientation as a unit quaternion, w + xi + yj + zk, in the frame of the plot">Orientation, quaternion</th><th class="num g" rowspan="2">Distance</th><th class="num" rowspan="2" title="From the Kalman filter, in cm/s">Speed</th><th class="num" rowspan="2" title="{{ site.data.tag_tasks.marker_tracking.fit_help }}">{{ site.data.tag_tasks.marker_tracking.fit_label }}</th><th class="num" rowspan="2" title="One standard deviation along the line of sight, from the pose's covariance">± depth</th></tr>
             <tr><th class="num g">x</th><th class="num">y</th><th class="num">z</th><th class="num g">w</th><th class="num">x</th><th class="num">y</th><th class="num">z</th></tr>
           </thead>
           <tbody id="nowRows"><tr><td colspan="12" class="muted">Nothing tracked yet.</td></tr></tbody>
         </table>
       </div>
       <div class="tplot" id="tplotWrap"><canvas id="tplot" role="img" aria-label="x, y and z of the chosen tag over the history, in centimetres"></canvas><div class="tip" id="tip" hidden></div></div>
+      <details class="filter-health" id="filterHealth" data-state="uninitialized">
+        <summary><strong>{{ site.data.tag_tasks.filter_health.title }}</strong><span id="filterHealthState" role="status">{{ site.data.tag_tasks.filter_health.waiting }}</span></summary>
+        <div class="filter-health-body">
+          <div class="row"><label class="field">{{ site.data.tag_tasks.filter_health.object }} <select id="filterHealthObject" class="select sm"></select></label></div>
+          <p class="filter-health-source" id="filterHealthSource"></p>
+          <dl class="filter-health-metrics">
+            <div><dt>{{ site.data.tag_tasks.filter_health.position }}</dt><dd id="filterHealthPosition">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.rotation }}</dt><dd id="filterHealthRotation">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.innovation }}</dt><dd id="filterHealthInnovation">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.convergence }}</dt><dd id="filterHealthConvergence">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.optical_age }}</dt><dd id="filterHealthOpticalAge">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.imu_age }}</dt><dd id="filterHealthImuAge">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.counts }}</dt><dd id="filterHealthCounts">—</dd></div>
+            <div><dt>{{ site.data.tag_tasks.filter_health.restarts }}</dt><dd id="filterHealthRestarts">—</dd></div>
+            <div class="wide"><dt>{{ site.data.tag_tasks.filter_health.covariance }}</dt><dd id="filterHealthCovariance">—</dd></div>
+          </dl>
+          <label class="field">{{ site.data.tag_tasks.filter_health.history }} <select id="filterHealthPlotMode" class="select sm"><option value="nis">{{ site.data.tag_tasks.filter_health.history_nis }}</option><option value="position">{{ site.data.tag_tasks.filter_health.history_position }}</option><option value="rotation">{{ site.data.tag_tasks.filter_health.history_rotation }}</option></select></label>
+          <div class="filter-health-plot"><canvas id="filterHealthPlot" role="img" aria-label="{{ site.data.tag_tasks.filter_health.plot_label }}"></canvas></div>
+          <div class="filter-health-legend"><span><i></i>{{ site.data.tag_tasks.filter_health.accepted }}</span><span class="rejected"><i></i>{{ site.data.tag_tasks.filter_health.rejected }}</span><span id="filterHealthReference">{{ site.data.tag_tasks.filter_health.reference }}</span></div>
+          <div class="filter-health-table"><table><thead><tr><th>{{ site.data.tag_tasks.filter_health.channel }}</th><th>{{ site.data.tag_tasks.filter_health.normalized }}</th><th>{{ site.data.tag_tasks.filter_health.residual }}</th><th>{{ site.data.tag_tasks.filter_health.corrections }}</th><th>{{ site.data.tag_tasks.filter_health.counts }}</th></tr></thead><tbody id="filterHealthChannels"></tbody></table></div>
+          <button class="btn sm outline" id="filterHealthExport">{{ site.data.tag_tasks.filter_health.export }}</button>
+          <p class="filter-health-help">{{ site.data.tag_tasks.filter_health.export_help }}</p>
+          <p class="filter-health-help">{{ site.data.tag_tasks.filter_health.help }}</p>
+        </div>
+      </details>
     </section>
   </div>
 <div id="gameHUD" hidden>
@@ -1083,7 +1198,13 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
 
 <!-- each ?v= is a hash of its script, so a browser never runs a cached old copy beside new ones: after changing a script,
      run `task versions` (check:fast fails until you do) -->
-<script src="tracker-core.js?v=52a69d77"></script>
+<script src="tracker-core.js?v=dc37fbed"></script>
+<script src="ir-core.js?v=3d57a516"></script>
+<script src="ir-led-core.js?v=a4266675"></script>
+<script src="ir-tracking-core.js?v=e0daa118"></script>
+<script src="ir-calibration-core.js?v=e1279397"></script>
+<script src="ir-target-core.js?v=fff6e442"></script>
+<script src="ir-pose-core.js?v=44d66c52"></script>
 <script src="camera-core.js?v=089d6201"></script>
 <script src="robot-core.js?v=bbc4869f"></script>
 <script src="cloth-render-core.js?v=3f79154d"></script>
@@ -1092,7 +1213,7 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
 <script src="physics-core.js?v=63b92fe8"></script>
 <script id="teleopData" type="application/json">{{ site.data.tag_tasks | jsonify }}</script>
 <script src="cable-core.js?v=2ad7bd56"></script>
-<script src="capture-core.js?v=4a30abd7"></script>
+<script src="capture-core.js?v=46298d3e"></script>
 <script src="haptic-core.js?v=103adf41"></script>
 <script src="patch-contact-core.js?v=81b15cbf"></script>
 <script src="cloth-contact-core.js?v=66ec9454"></script>
@@ -1112,25 +1233,32 @@ body.game-screen .card3d>.card-h,body.game-screen #taskPanel,body.game-screen #r
 <script src="task-core.js?v=53ddee55"></script>
 <script src="sound.js?v=c9a02028"></script>
 <script src="lib/qrcode-generator/qrcode.js"></script>
-<script src="app-state.js?v=2033caa0"></script>
+<script src="app-state.js?v=b2c09eee"></script>
 <script src="app-camera-settings.js?v=791f5747"></script>
-<script src="app-cameras.js?v=57139ac8"></script>
-<script src="app-plot.js?v=d30854ba"></script>
-<script src="app-robot.js?v=965a29fd"></script>
+<script src="app-cameras.js?v=ef8e61c8"></script>
+<script src="app-plot.js?v=fba58151"></script>
+<script src="app-robot.js?v=2562437b"></script>
 <script src="app-tasks.js?v=45e77ba3"></script>
 <script src="controls-help.js?v=eb64e585"></script>
-<script src="app-views.js?v=0c95624e"></script>
+<script src="app-views.js?v=aa94c338"></script>
 <script src="app-calibrate.js?v=ad2cfe2e"></script>
 <script src="app-share.js?v=fc9c910c"></script>
 <script src="voice-core.js?v=452722f2"></script>
-<script src="app-io.js?v=2ca9628e"></script>
-<script src="app-boards.js?v=2676ca22"></script>
+<script src="app-io.js?v=336c3581"></script>
+<script src="app-boards.js?v=d73a155c"></script>
 <script src="app-serial.js?v=9e994981"></script>
-<script src="app-capture.js?v=db131cc4"></script>
-<script src="app-demo.js?v=f40e920f"></script>
+<script src="app-capture.js?v=b7fddf95"></script>
+<script src="app-demo.js?v=29488a08"></script>
+<script src="app-ir-calibration.js?v=d9c8c379"></script>
+<script src="app-ir-view.js?v=ed084cb1"></script>
+<script src="app-ir.js?v=d143e3af"></script>
+<script src="app-filter-health.js?v=7ff240e7"></script>
 <script>
 'use strict';
 // ---------------- boot ----------------
+initIRTracking();
+initIRCalibration();
+initFilterHealth();
 rememberBoards();
 paintThemeBtn();paintVoiceSources();
 setMode('tasks');

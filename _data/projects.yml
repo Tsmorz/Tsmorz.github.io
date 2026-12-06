@@ -32,9 +32,9 @@
 
 - name: Tag Tracker
   blurb: >-
-    Tracks AprilTags with any webcam, in the browser. Name each tag, calibrate the camera
-    with a printed board, and watch the last second of every tag's position and orientation
-    in 3D, relative to the camera or to another tag. Nothing leaves your computer.
+    Tracks AprilTags or general rigid IR LED shapes in the browser. Paint lens and stereo
+    calibration coverage, inspect coloured LED traces, localize controllers in 3D, and drive a robot with your hands.
+    Try either camera demo. Video stays on your computer.
   year: "2026"
   tags: [JavaScript, Computer Vision, OpenCV]
   featured: true
