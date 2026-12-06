@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Calibration board</title>
+<script>window.P4_HOSTED_CAMERA=true;</script>
+<script id="camera-transport">
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.TrackerCamera = api;
+})(typeof globalThis === 'object' ? globalThis : this, function (root) {
+  'use strict';
+  const hosted = root.P4_HOSTED_CAMERA === true;
+  function localOrigin(value) {
+    const input = String(value).trim(); let url;
+    try { url = new URL(input.includes('://') ? input : `http://${input}`); } catch (_) { throw new Error('Enter the camera’s .local name or private network IP address.'); }
+    const host = url.hostname, parts = host.split('.').map(Number);
+    const privateIP = /^\d+\.\d+\.\d+\.\d+$/.test(host) && parts.every((n) => n >= 0 && n <= 255) && (parts[0] === 10 || parts[0] === 192 && parts[1] === 168 || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31);
+    if (!input || url.protocol !== 'http:' || url.username || url.password || url.port || url.search || url.hash || url.pathname !== '/' || !(privateIP || /^p4-ir(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?\.local$/.test(host))) throw new Error('Use an HTTP camera address on your local network, without a path, password or port.');
+    return url.origin;
+  }
+  function cameraPath(value) {
+    if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\x00-\x20\x7f\\#]/.test(value)) throw new Error('Invalid camera API path.');
+    let decoded;
+    try { decoded = decodeURIComponent(value.split('?')[0]); } catch (_) { throw new Error('Invalid camera API path.'); }
+    if (decoded.split('/').some((part) => part === '.' || part === '..') || /[\x00-\x20\x7f\\]/.test(decoded)) throw new Error('Invalid camera API path.');
+    const parsed = new URL(value, 'http://camera.invalid');
+    if (parsed.origin !== 'http://camera.invalid' || parsed.pathname.includes('..') || [...parsed.searchParams.keys()].some((key) => /token|password|passkey/i.test(key))) throw new Error('Invalid camera API path.');
+    return parsed.pathname + parsed.search;
+  }
+  function identity(value) {
+    if (!value || typeof value.device_id !== 'string' || !/^[0-9a-f]{12}$/.test(value.device_id) || /^0{12}$/.test(value.device_id) || value.url !== `http://p4-ir-${value.device_id}.local/`) throw new Error('The address did not identify itself as a P4 IR camera.');
+    return value;
+  }
+  function password(value) {
+    if (typeof value !== 'string' || new TextEncoder().encode(value).length > 64 || /[\x00-\x1f\x7f]/.test(value)) throw new Error('Use a camera password of at most 64 bytes, without control characters.');
+    return value;
+  }
+  async function localFetch(url, options = {}, fetcher = root.fetch) {
+    const parsed = new URL(url); localOrigin(parsed.origin);
+    cameraPath(parsed.pathname + parsed.search);
+    return fetcher.call(root, parsed.href, {...options, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
+  }
+  class EventStream extends EventTarget {
+    constructor(request, path) {
+      super(); this.readyState = 0; this.onopen = this.onmessage = this.onerror = null; this.controller = new AbortController();
+      this.done = this.read(request, path);
+    }
+    fire(type, data) {
+      const event = data === undefined ? new Event(type) : new MessageEvent(type, {data});
+      this.dispatchEvent(event); this['on' + type]?.(event);
+    }
+    async read(request, path) {
+      let reader;
+      try {
+        const response = await request(path, {signal: this.controller.signal, headers: {Accept: 'text/event-stream'}, stream: true});
+        if (!response.ok || !response.body) throw new Error('Live camera data is unavailable.');
+        if (this.controller.signal.aborted) return;
+        this.readyState = 1; this.fire('open');
+        reader = response.body.getReader(); const decoder = new TextDecoder(), encoder = new TextEncoder();
+        let buffer = '', type = 'message', data = [], eventBytes = 0;
+        const line = (value) => {
+          if (!value) { if (data.length) this.fire(type, data.join('\n')); type = 'message'; data = []; eventBytes = 0; return; }
+          if (value.startsWith(':')) return;
+          const split = value.indexOf(':'), field = split < 0 ? value : value.slice(0, split), text = split < 0 ? '' : value.slice(split + 1).replace(/^ /, '');
+          if (field === 'event' || field === 'data') {
+            eventBytes += encoder.encode(text).byteLength + 1;
+            if (eventBytes > 1024 * 1024) throw new Error('Live camera event exceeded its size limit.');
+            if (field === 'event') type = text || 'message'; else data.push(text);
+          }
+        };
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done || this.controller.signal.aborted) break;
+          buffer += decoder.decode(value, {stream: true});
+          if (buffer.length > 1024 * 1024) throw new Error('Live camera event exceeded its size limit.');
+          let end; while ((end = buffer.indexOf('\n')) >= 0) { const next = buffer.slice(0, end).replace(/\r$/, ''); buffer = buffer.slice(end + 1); line(next); }
+        }
+        if (!this.controller.signal.aborted) throw new Error('Live camera data ended.');
+      } catch (_) { if (!this.controller.signal.aborted) { this.readyState = 2; this.fire('error'); } }
+      finally { try { await reader?.cancel(); } catch (_) {} reader?.releaseLock(); }
+    }
+    close() { this.readyState = 2; this.controller.abort(); }
+  }
+  class Session {
+    constructor({fetcher = root.fetch, now = () => Date.now()} = {}) {
+      this.fetcher = fetcher.bind(root); this.now = now; this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.epoch = 0; this.identifying = null; this.controllers = new Set(); this.assets = new Map(); this.ownerHost = ''; this.ownerId = '';
+    }
+    async identify(force = false) {
+      if (!this.host) throw new Error('Connect a camera over WiFi first.');
+      if (!force && this.identity && this.now() - this.freshAt < 5000) return this.identity;
+      if (this.identifying) return this.identifying;
+      const epoch = this.epoch, host = this.host;
+      const work = (async () => {
+        const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000); this.controllers.add(controller);
+        try {
+          const response = await this.fetcher(host + '/identity', {signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
+          if (!response.ok) throw new Error('The camera identity could not be checked.');
+          const found = identity(await response.json());
+          if (epoch !== this.epoch) throw new Error('The camera connection changed.');
+          if (this.identity && found.device_id !== this.identity.device_id || this.ownerId && found.device_id !== this.ownerId) { this.secret = ''; throw new Error('A different camera answers at this address. Disconnect before choosing another camera.'); }
+          this.identity = found; this.freshAt = this.now(); return found;
+        } finally { clearTimeout(timer); this.controllers.delete(controller); }
+      })();
+      this.identifying = work;
+      try { return await work; } finally { if (this.identifying === work) this.identifying = null; }
+    }
+    async request(path, options = {}) {
+      path = cameraPath(path); const epoch = this.epoch;
+      await this.identify(); if (epoch !== this.epoch) throw new Error('The camera connection changed.');
+      const headers = new Headers(options.headers || {}); headers.delete('X-Token');
+      if (this.secret) headers.set('X-Token', this.secret);
+      const controller = new AbortController(), abort = () => controller.abort();
+      if (options.signal?.aborted) controller.abort();
+      options.signal?.addEventListener('abort', abort, {once: true}); this.controllers.add(controller);
+      const timer = options.stream ? null : setTimeout(abort, 15000);
+      const cleanup = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); this.controllers.delete(controller); };
+      try {
+        const response = await this.fetcher(this.host + path, {...options, headers, signal: controller.signal, credentials: 'omit', redirect: 'error', targetAddressSpace: 'local', cache: 'no-store'});
+        if (epoch !== this.epoch) throw new Error('The camera connection changed.');
+        if (response.status === 401) this.secret = '';
+        if (!response.body) { cleanup(); return response; }
+        const reader = response.body.getReader(); let ended = false;
+        const finish = () => { if (!ended) { ended = true; cleanup(); reader.releaseLock(); } };
+        const body = new ReadableStream({
+          async pull(out) { try { const next = await reader.read(); if (next.done) { out.close(); finish(); } else out.enqueue(next.value); } catch (error) { out.error(error); finish(); } },
+          async cancel(reason) { controller.abort(); try { await reader.cancel(reason); } finally { finish(); } }
+        });
+        return new Response(body, {status: response.status, statusText: response.statusText, headers: response.headers});
+      } catch (error) { cleanup(); throw error; }
+    }
+    async connect(host, secret = '') {
+      const origin = localOrigin(host); password(secret);
+      if (this.ownerHost && origin !== this.ownerHost) throw new Error('Disconnect before choosing another camera.');
+      this.close(); this.host = origin;
+      const epoch = this.epoch;
+      try { await this.identify(true); if (secret) await this.signIn(secret); this.ownerHost = origin; this.ownerId = this.identity.device_id; return this.identity; }
+      catch (error) { if (epoch === this.epoch) this.close(); throw error; }
+    }
+    async signIn(secret) {
+      password(secret); if (!secret) throw new Error('Enter the camera password.');
+      const epoch = this.epoch;
+      await this.identify(true); if (epoch !== this.epoch) throw new Error('The camera connection changed.'); this.secret = secret;
+      try {
+        const response = await this.request('/status'); const status = await response.json();
+        if (!response.ok || status.signed_in !== true) throw new Error('The camera did not accept this password.');
+        return status;
+      } catch (error) { if (epoch === this.epoch) this.secret = ''; throw error; }
+    }
+    events(path = '/events') { return new EventStream(this.request.bind(this), path); }
+    async image(element, path) {
+      const marker = {}; const prior = this.assets.get(element); this.assets.set(element, {marker, url: prior?.url});
+      const response = await this.request(path); if (!response.ok) throw new Error('The camera image could not be loaded.');
+      const blob = await response.blob(); if (this.assets.get(element)?.marker !== marker) return;
+      const url = URL.createObjectURL(blob); element.src = url;
+      if (prior?.url) URL.revokeObjectURL(prior.url); this.assets.set(element, {marker, url});
+    }
+    picture(element, Parser) {
+      const control = new AbortController(); let last = '', pending = null, decoding = false;
+      this.controllers.add(control);
+      control.signal.addEventListener('abort', () => { pending = null; if (last) URL.revokeObjectURL(last); last = ''; }, {once: true});
+      const stop = () => { control.abort(); this.controllers.delete(control); };
+      const show = async () => {
+        if (decoding || !pending || control.signal.aborted) return;
+        decoding = true; const jpeg = pending; pending = null;
+        const next = URL.createObjectURL(new Blob([jpeg], {type: 'image/jpeg'}));
+        try { element.src = next; await element.decode(); if (!control.signal.aborted) { if (last) URL.revokeObjectURL(last); last = next; } else URL.revokeObjectURL(next); }
+        catch (_) { URL.revokeObjectURL(next); }
+        finally { decoding = false; if (pending && !control.signal.aborted) void show(); }
+      };
+      (async () => {
+        let reader;
+        try {
+          const response = await this.request('/stream', {signal: control.signal, stream: true});
+          if (!response.ok || !response.body) throw new Error('Camera preview unavailable.');
+          const parser = new Parser((bytes) => { pending = bytes; void show(); }); reader = response.body.getReader();
+          for (;;) { const {value, done} = await reader.read(); if (done || control.signal.aborted) break; parser.feed(value); }
+          if (!control.signal.aborted) throw new Error('Camera preview ended.');
+        } catch (_) { if (!control.signal.aborted) element.dispatchEvent(new Event('error')); }
+        finally { try { await reader?.cancel(); } catch (_) {} reader?.releaseLock(); this.controllers.delete(control); }
+      })();
+      return stop;
+    }
+    close() {
+      ++this.epoch; for (const controller of this.controllers) controller.abort(); this.controllers.clear();
+      for (const [element, value] of this.assets) if (value.url) { URL.revokeObjectURL(value.url); if (element.getAttribute?.('src') === value.url) element.removeAttribute('src'); } this.assets.clear();
+      this.host = ''; this.identity = null; this.secret = ''; this.freshAt = 0; this.identifying = null;
+    }
+  }
+  const session = new Session();
+  function request(path, options) { return hosted ? session.request(path, options) : root.fetch(path, options); }
+  function events(path) { return hosted ? session.events(path) : new root.EventSource(path); }
+  function image(element, path) { if (hosted) return session.image(element, path).catch(() => { element.removeAttribute('src'); }); element.src = path; return Promise.resolve(); }
+  async function download(path, name) {
+    const response = await request(path); if (!response.ok) throw new Error(await response.text());
+    const url = URL.createObjectURL(await response.blob()), link = root.document.createElement('a'); link.href = url; link.download = name; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  function updates() {
+    try { const button = root.parent !== root && root.parent.location.origin === root.location.origin && root.parent.document.getElementById('updatesTab'); if (button) { button.click(); return; } } catch (_) {}
+    root.location.href = new URL('../#updates', root.location.href).href;
+  }
+  function mount({connected = () => {}, disconnected = () => {}} = {}) {
+    if (!hosted || !root.document || root.document.getElementById('hostedCameraConnection')) return;
+    const document = root.document, style = document.createElement('style');
+    style.textContent = '#hostedCameraConnection{position:relative;z-index:4;padding:12px 16px;border-bottom:1px solid var(--rule,#b4aea1);background:var(--body,#f4f2ec);display:flex;align-items:end;gap:12px;flex-wrap:wrap}#hostedCameraConnection label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--text-2,#46433c)}#hostedCameraConnection input{width:230px;max-width:100%;min-height:32px}#hostedCameraConnection p{flex-basis:100%;margin:0;font:500 11px var(--mono,monospace);color:var(--muted,#6a655b)}#hostedCameraConnection p.bad{color:var(--red,#b8322a)}@media(min-width:981px)and(min-height:541px){#hostedCameraConnection~.deck{height:calc(100dvh - var(--bar-height) - var(--hosted-connection-height,0px))}}@media(max-width:600px){#hostedCameraConnection label{flex:1;min-width:180px}#hostedCameraConnection input{width:100%}}';
+    document.head.append(style);
+    const form = document.createElement('form'); form.id = 'hostedCameraConnection';
+    form.innerHTML = '<label>Camera address<input id="hostedCameraHost" type="text" autocomplete="off" spellcheck="false" placeholder="p4-ir-0123456789ab.local" required></label><label>Camera password<input id="hostedCameraPassword" type="password" autocomplete="off" maxlength="64"></label><button id="hostedCameraConnect" class="btn primary" type="submit">Connect over WiFi</button><button id="hostedCameraDisconnect" class="btn" type="button" disabled>Disconnect</button><a id="hostedCameraOpenDevice" class="btn" target="_blank" rel="noopener" hidden>Open device page ↗</a><p id="hostedCameraState" role="status">Connect a camera on your local network. Allow local network access if Chrome asks. Older firmware needs an update before this central page can reach all camera tools.</p>';
+    document.body.prepend(form);
+    const layout = () => document.documentElement.style.setProperty('--hosted-connection-height', Math.ceil(form.getBoundingClientRect().height) + 'px');
+    if (root.ResizeObserver) new root.ResizeObserver(layout).observe(form);
+    layout();
+    const state = form.querySelector('#hostedCameraState'), button = form.querySelector('#hostedCameraConnect'), disconnect = form.querySelector('#hostedCameraDisconnect');
+    const host = form.querySelector('#hostedCameraHost'), direct = form.querySelector('#hostedCameraOpenDevice');
+    const connection = document.createElement('button'); connection.type = 'button'; connection.id = 'hostedCameraConnectionToggle'; connection.className = 'btn'; connection.textContent = 'Connection'; connection.hidden = true;
+    connection.setAttribute('aria-expanded', 'false'); form.append(connection);
+    connection.onclick = () => { const open = form.classList.toggle('connection-open'); connection.setAttribute('aria-expanded', String(open)); };
+    host.oninput = () => { try { direct.href = localOrigin(host.value) + '/'; direct.hidden = false; } catch (_) { direct.hidden = true; direct.removeAttribute('href'); } };
+    form.onsubmit = async (event) => {
+      event.preventDefault(); const input = form.querySelector('#hostedCameraPassword'), secret = input.value; input.value = '';
+      host.oninput();
+      button.disabled = true; state.classList.remove('bad'); state.textContent = 'Checking camera identity…'; disconnected();
+      try {
+        let found;
+        if (session.identity) { await session.signIn(secret); found = session.identity; }
+        else found = await session.connect(host.value, secret);
+        state.textContent = `${found.name || 'Camera'} · ${found.device_id.toUpperCase()} · ${session.secret ? 'signed in' : 'read-only; enter its password for controls'}`;
+        host.disabled = true; button.textContent = 'Sign in again'; disconnect.disabled = false; await connected(found);
+        form.classList.add('hosted-connected'); form.classList.remove('connection-open'); connection.hidden = false; connection.setAttribute('aria-expanded', 'false');
+      } catch (error) { state.textContent = error.message + ' If the browser blocks this connection, use the camera’s own page.'; state.classList.add('bad'); disconnect.disabled = true; }
+      finally { button.disabled = false; }
+    };
+    disconnect.onclick = () => {
+      session.close(); disconnected(); disconnect.disabled = true; state.textContent = 'Camera disconnected.';
+      // One primary per document: a fresh document owns the next camera's
+      // calibration state, timers and in-flight callbacks. No credentials persist.
+      root.location.reload();
+    };
+    root.addEventListener('pagehide', () => session.close());
+  }
+  return {hosted, localOrigin, cameraPath, identity, localFetch, EventStream, Session, session, request, events, image, download, mount, updates};
+});
+</script>
+<style>
+html,body{margin:0;height:100%;background:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hint{position:fixed;left:0;right:0;bottom:0;padding:16px 18px calc(16px + env(safe-area-inset-bottom));
+  font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#bbb;background:rgba(20,20,24,.94)}
+#hint b{color:#fff}
+#status{margin-top:6px;color:#9db8ff}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">
+  <b>Lens calibration.</b> Turn the phone sideways, turn the screen brightness up, then tap anywhere to go
+  full screen. Hold the phone in front of the camera and keep it still for a moment in many places: near
+  each corner and edge of the picture, close and far, and tilted different ways. The board may be partly
+  out of the picture.
+  <div id="status"></div>
+</div>
+<script id="charuco-draw">
+'use strict';
+// The calibration board (the firmware's charuco.h, as OpenCV's
+// CharucoBoard): cols × rows squares, (0, 0) black, a marker in every white
+// square in row-major order, side `marker` of a square, its 4 × 4 code
+// inside a black border one cell wide, bits row by row from the top left,
+// most significant first, 1 = white. In board units (squares): the black
+// rectangles, then the white ones (the markers' white bits) on top.
+function boardRects(B) {
+  const black = [], white = [], m = (1 - B.marker) / 2, cell = B.marker / 6;
+  let id = 0;
+  for (let r = 0; r < B.rows; r++)
+    for (let c = 0; c < B.cols; c++) {
+      if (!((c + r) & 1)) { black.push([c, r, 1, 1]); continue; }
+      const code = B.codes[id++];
+      black.push([c + m, r + m, B.marker, B.marker]);
+      for (let v = 0; v < 4; v++)
+        for (let u = 0; u < 4; u++)
+          if ((code >> (15 - (4 * v + u))) & 1)
+            white.push([c + m + (u + 1) * cell, r + m + (v + 1) * cell, cell, cell]);
+    }
+  return {black, white};
+}
+</script>
+<script id="target-start">
+'use strict';
+let B = null; // the board, from /calib
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+
+// The canvas's pixels are its box on the screen, measured, never assumed: it
+// used to be innerWidth × innerHeight pixels shown at 100vw × 100vh, which a
+// phone's browser makes different sizes whenever its toolbar shows or hides,
+// and the board was drawn stretched (10 % wider than tall in 5 views of a
+// calibration, 2026-12-03: the lens's centre came out 70 px off). The exact
+// device pixels where the browser says (Chrome), else the CSS box × dpr.
+let devW = 0, devH = 0;
+function measure(entry) {
+  const d = entry?.devicePixelContentBoxSize?.[0];
+  if (d) { devW = d.inlineSize; devH = d.blockSize; return; }
+  const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  devW = Math.round(r.width * dpr); devH = Math.round(r.height * dpr);
+}
+
+// The board as big as the screen allows with half a square of white around
+// it, its long side along the screen's long side
+function draw() {
+  if (!devW || !devH) measure();
+  c.width = devW; c.height = devH;
+  const W = devW, H = devH;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  if (!B) return;
+  const turn = (W >= H) !== (B.cols >= B.rows);
+  const bw = turn ? B.rows : B.cols, bh = turn ? B.cols : B.rows;
+  // Whole device pixels per square: sharp edges
+  const s = Math.floor(Math.min(c.width / (bw + 1), c.height / (bh + 1)));
+  const x0 = Math.round((c.width - bw * s) / 2), y0 = Math.round((c.height - bh * s) / 2);
+  // Board (X, Y) → screen; turned a quarter clockwise when the screen is the other way round
+  const put = ([x, y, w, h]) => turn
+    ? ctx.fillRect(x0 + (B.rows - y - h) * s, y0 + x * s, h * s, w * s)
+    : ctx.fillRect(x0 + x * s, y0 + y * s, w * s, h * s);
+  const R = boardRects(B);
+  ctx.fillStyle = '#000'; R.black.forEach(put);
+  ctx.fillStyle = '#fff'; R.white.forEach(put);
+}
+
+async function status() {
+  try {
+    const r = await (typeof TrackerCamera !== 'undefined' ? TrackerCamera.request('/calib', {cache: 'no-store'}) : fetch('/calib', {cache: 'no-store'}));
+    const s = await r.json();
+    if (!B || JSON.stringify(B) !== JSON.stringify(s.board)) { B = s.board; draw(); }
+    const light = s.light === 'bright' ? ' Too bright for the camera: turn the screen brightness down.'
+      : s.light === 'dim' ? ' Too dim for the camera: turn the screen brightness up or come closer.' : '';
+    document.getElementById('status').textContent = !s.active
+      ? 'The camera isn’t calibrating: press Start on the computer.'
+      : `${s.views} of ${s.want} views kept${s.seen ? ' — seeing the board' : ''}.${light}`;
+  } catch (_) {}
+}
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest('#hostedCameraConnection')) return;
+  document.getElementById('hint').hidden = true;
+  (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)?.call(document.documentElement);
+  navigator.wakeLock?.request('screen').catch(() => {});
+});
+// Every change of the canvas's box redraws it (toolbars, full screen, turns)
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(([e]) => { measure(e); draw(); });
+  try { ro.observe(c, {box: 'device-pixel-content-box'}); } catch (_) { ro.observe(c); }
+}
+for (const ev of ['resize', 'orientationchange', 'fullscreenchange', 'webkitfullscreenchange'])
+  addEventListener(ev, () => { measure(); draw(); });
+window.visualViewport?.addEventListener('resize', () => { measure(); draw(); });
+if (typeof TrackerCamera !== 'undefined' && TrackerCamera.hosted) TrackerCamera.mount({connected: () => { document.getElementById('hostedCameraConnection').style.display = 'none'; return status(); }});
+else status();
+setInterval(status, 1500);
+draw();
+</script>
+</body>
+</html>

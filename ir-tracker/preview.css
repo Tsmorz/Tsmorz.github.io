@@ -1,0 +1,21 @@
+#viewfinder video{object-fit:contain}
+.viewfinder video{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);transform-origin:center}
+#viewfinder.has-video{aspect-ratio:var(--preview-aspect,8/5);min-height:0}
+#viewfinder:fullscreen{width:100%;height:100%;aspect-ratio:auto;background:var(--screen);border:0}
+#viewfinder::backdrop{background:var(--screen)}
+#viewfinder .exit-fullscreen{position:absolute;right:18px;top:18px;z-index:2;background:var(--body);color:var(--text);opacity:.85}
+#viewfinder .exit-fullscreen:hover{opacity:1}
+/* Small single-camera layouts keep their picture slot as the view rotates. */
+@media(max-width:999px),(max-height:599px){.preview-panel:not(.stereo-preview) #viewfinder.has-video:not(:fullscreen){aspect-ratio:var(--preview-native-aspect,8/5)}}
+
+/* Both stereo choices use one aligned row so their roles stay comparable. */
+.preview-camera-selectors{display:grid;gap:5px;padding:7px 9px;border-bottom:1px solid var(--rule-soft);flex-shrink:0}
+.preview-camera-row{display:grid;grid-template-columns:52px minmax(0,1fr) 126px 66px 56px;align-items:center;gap:7px;min-width:0}
+.preview-camera-row>.select-label{display:contents}
+.preview-camera-row>.select-label>span{font:500 10px var(--mono);color:var(--muted)}
+.preview-camera-row select{width:100%;min-width:0;min-height:30px;padding:5px 7px}
+.preview-camera-row>.button{min-height:30px;padding:5px 8px;font-size:11px}
+.preview-panel:not(.stereo-preview) .preview-camera-row{grid-template-columns:52px minmax(0,1fr) 126px 66px}
+.preview-panel:not(.stereo-preview) #stopLeftWebcam{display:none}
+.preview-toolbar #stereoPreviewState{font-size:8px;white-space:nowrap}
+@media(max-width:600px){.preview-camera-row{grid-template-columns:42px minmax(0,1fr) 70px 60px 40px;gap:5px}.preview-panel:not(.stereo-preview) .preview-camera-row{grid-template-columns:42px minmax(0,1fr) 106px 60px}.preview-camera-row>.button{padding:5px;font-size:10px}}

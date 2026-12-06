@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <title>P4 IR constellation</title>
+  <defs>
+    <radialGradient id="heat">
+      <stop stop-color="#ff7836" stop-opacity=".48"/>
+      <stop offset=".45" stop-color="#ff4f20" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#ff3b18" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="192" height="192" rx="25" fill="#252620"/>
+  <path d="m45 133 20-84 43 40 43-41m-43 41 36 57" fill="none" stroke="#e66a32" stroke-opacity=".55" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="url(#heat)">
+    <circle cx="45" cy="133" r="18"/>
+    <circle cx="65" cy="49" r="22"/>
+    <circle cx="108" cy="89" r="27"/>
+    <circle cx="151" cy="48" r="18"/>
+    <circle cx="144" cy="146" r="22"/>
+  </g>
+  <circle cx="45" cy="133" r="6" fill="#ff7440"/>
+  <circle cx="65" cy="49" r="8" fill="#ff5f1f"/>
+  <circle cx="108" cy="89" r="10" fill="#ff8644"/>
+  <circle cx="108" cy="89" r="4.5" fill="#ffe1bb"/>
+  <circle cx="151" cy="48" r="6" fill="#ff9560"/>
+  <circle cx="144" cy="146" r="8" fill="#f6512a"/>
+</svg>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Chest tracker · Device guide</title>
+<style>
+:root { color-scheme: light dark; --page:#f4f2ec; --panel:#fbfaf6; --ink:#1d1c19; --muted:#6a655b; --line:#c9c3b5; --accent:#b13f06; }
+@media (prefers-color-scheme:dark) { :root { --page:#0f0f0e; --panel:#1a1a18; --ink:#ebe9e3; --muted:#a19c90; --line:#3d3b36; --accent:#ff8a52; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+main { max-width:680px; padding:32px 20px 48px; margin:auto; }
+.eyebrow { color:var(--muted); font-size:12px; font-weight:650; letter-spacing:.1em; text-transform:uppercase; }
+h1 { margin:8px 0 12px; font-size:clamp(28px,6vw,40px); line-height:1.15; }
+h2 { margin:0 0 8px; font-size:20px; }
+p { margin:8px 0 12px; }
+.muted { color:var(--muted); }
+.identity { display:flex; flex-wrap:wrap; gap:8px 16px; color:var(--muted); font-size:13px; }
+code { font:13px ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+section { margin-top:20px; padding:20px; border:1px solid var(--line); background:var(--panel); }
+svg { display:block; width:100%; max-width:300px; height:auto; margin:12px auto; color:var(--accent); }
+svg text { fill:var(--ink); font:12px system-ui,sans-serif; }
+ol { margin:12px 0 0; padding-left:22px; }
+li { margin:10px 0; }
+a { color:var(--accent); }
+.note { font-size:14px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Device guide</div>
+  <h1>Chest tracker</h1>
+  <p>Three IR LEDs locate the plate. Its motion sensor supplies orientation.</p>
+  <div class="identity"><span>Board <code id="boardId">—</code></span><span>Tag <code id="tagId">—</code></span></div>
+
+  <section>
+    <h2>63 × 76 mm plate</h2>
+    <svg viewBox="0 0 230 180" role="img" aria-label="Front view: two upper LEDs 63 millimetres apart and one lower LED centred 76 millimetres below them">
+      <path d="M73.5 35H136.5L105 111Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/>
+      <g fill="currentColor"><circle cx="73.5" cy="35" r="5"/><circle cx="136.5" cy="35" r="5"/><circle cx="105" cy="111" r="5"/></g>
+      <path d="M73.5 14H136.5M73.5 10V18M136.5 10V18M176 35V111M172 35H180M172 111H180" fill="none" stroke="currentColor"/>
+      <text x="105" y="9" text-anchor="middle">63 mm</text><text x="184" y="77">76 mm</text>
+      <text x="105" y="164" text-anchor="middle">Front view · LED centres</text>
+    </svg>
+    <p>Keep all three LEDs on one rigid plate and facing forward. All three must be visible to the camera for position tracking.</p>
+  </section>
+
+  <section>
+    <h2>Using the tag</h2>
+    <ol>
+      <li><b>Keep the switch as the OFF override.</b> Connect D0 (P1.00) to GND for off; open is on. An unwired D0 allows tracking. The microphone stays off. NFC can still open this guide while tracking is off.</li>
+      <li><b>Use USER/BOOT for sleep.</b> With the switch on, hold the onboard USER/BOOT button for 3 seconds, then release to enter deep sleep. Press it to wake. The switch must be on for tracking to start. Use USER/BOOT, not RESET or SHPHLD.</li>
+      <li><b>Use the camera dashboard for standby.</b> Open <b>Object → Radio tag</b> to see measurements and choose Standby or Resume. Standby keeps the radio listening and preserves orientation alignment. The panel separates radio contact, clock synchronization and LED scheduling, so a timing warning does not mean pairing was lost. Deep sleep cannot receive a dashboard wake command.</li>
+      <li><b>Enroll at the camera.</b> A PN532 reader with matching camera firmware reads the tag identity, plate layout and private radio enrollment data from the same antenna. A phone tap opens this public guide; it does not enroll the camera.</li>
+      <li><b>Align the orientation.</b> Enter the actual plate → IMU mounting rotation in the camera dashboard. Identity is correct only when their axes line up. Hold the plate upright and parallel to the camera image, with the LEDs facing the lens, then choose <b>Align facing camera</b>.</li>
+    </ol>
+    <p class="note">The onboard sensor has no compass. Align again after a restart or wake, a sensor orientation reset, moving the camera or changing the mounting.</p>
+    <p class="note">An NFC-only wake serves help and enrollment without starting tracking. A button held during startup must be released before another hold can request sleep. After a low-battery shutdown, move the switch off and then on to start a new session.</p>
+    <p class="note"><b>After programming:</b> run <code>task release-debug:chest PROBE=…</code> to release the programmer's debug-power requests. On a battery-powered board, unplug USB, then press the separate <b>RESET</b> button once. Leave the LiPo connected; there is no need to remove or desolder the battery. On the USB-only board, unplug and reconnect USB to restart it. USER/BOOT is the sleep button. Unplugging USB or closing the programmer alone does not confirm that debug power was released.</p>
+    <p class="note">Grounding D0 for manual off draws current through its internal pull-up. BOOT sleep with the switch open avoids that D0 current; total sleep current has not been measured.</p>
+    <p class="note">The P4 firmware supports a PN532 in I²C mode at address 0x24 on SDA 7 / SCL 8. Connect it before starting the camera: detection happens at boot. Check the camera dashboard's reader status after boot. A camera without a reader can accept the private NDEF message through the camera dashboard.</p>
+  </section>
+
+  <section>
+    <h2>Radio and wiring</h2>
+    <p>The chest firmware sends timestamped orientation, gyro and accelerometer measurements over IEEE 802.15.4. The full tag identity and its enrollment key identify the device; a displayed short board ID or an NFC UID alone does not authenticate it.</p>
+    <p>Drive the three IR LEDs together through an <b>AO3400A N-channel MOSFET</b>, with its source at GND and its gate driven by D7 (P1.09) through 100 Ω. Fit a 100 kΩ resistor from gate to source. The GPIO drives the MOSFET gate; it does not supply the LEDs directly.</p>
+    <p>The confirmed USB breadboard uses <b>VBUS and one 220 Ω, ¼ W, ±5% resistor per LED</b>. The CHANZON 5 mm 850 nm LEDs are rated 20 mA, with a stated 1.45–1.65 V forward drop. The configured worst case is about 19.4 mA per branch at 5.5 V; nominal 5.0 V and a 1.6 V LED drop give about 15.5 mA. These are calculated values, not measured current. A battery-fed circuit needs its own supply/resistor profile.</p>
+    <p class="note">The USB-only image uses <b>steady DC light after healthy startup</b>, independent of radio timing. Leave <b>Camera-timed flashes</b> off for that profile. Switch/BOOT sleep, dashboard standby, USB loss and fatal protection retain OFF authority. The separate scheduled image still supports experimental flashes. Sanding the lenses changes the beam, but the resulting viewing angle has not been measured.</p>
+  </section>
+  <section>
+    <h2>Onboard status light</h2>
+    <ul>
+      <li><b>Dim green:</b> healthy, with authenticated camera contact in the last 5 seconds.</li>
+      <li><b>Fast purple flashing for 3 seconds:</b> a phone or camera read the NFC tag. It flashes five times per second, including in dashboard standby. Repeated reads do not extend the three-second window.</li>
+      <li><b>Blinking blue:</b> waiting for authenticated camera contact, including after 5 seconds without it. <b>Solid blue for 3 seconds:</b> contact has been established or re-established. <b>A brief blue flash:</b> a fresh authenticated camera message, including a regular heartbeat. Flashes are paced at most once every 500 ms; messages within that interval are combined for the next flash.</li>
+      <li><b>Dim yellow:</b> standby or a warning, including low battery, startup retry or a sleep hold waiting for release.</li>
+      <li><b>Dim red:</b> an error, such as a stalled motion sensor or an unconfirmed IR output.</li>
+      <li><b>Dark:</b> off or sleeping.</li>
+    </ul>
+    <p class="note">The blue and green indications show fresh authenticated camera messages, including regular heartbeats when other commands are absent. A fresh message still proves contact if its requested flash timing is refused. NFC scans, transmitted telemetry, clock queries, expired or replayed messages and duplicate retries do not count as paired contact or trigger an activity flash. Routine heartbeats do not restart the 3-second blue confirmation. Brief activity flashes are normal reception, not repeated pairing. Purple confirms an NFC read, independently of camera enrollment or radio contact. Red errors and yellow warnings override purple; standby returns to yellow afterward. OFF and NFC-only wake stay dark.</p>
+    <p class="note">Radio heartbeats keep contact visible in standby and while flash timing is waiting. They do not turn the IR LEDs on, extend an illumination lease or wake a deeply sleeping tag.</p>
+  </section>
+  <section>
+    <h2>Battery profile</h2>
+    <p>The regular battery image is configured for the <b>PKCELL LP552035, 3.7 V, 350 mAh</b>: charge current <b>174 mA</b>, charge voltage <b>4.20 V</b>. The manufacturer's maximum charge current is <b>175 mA</b>; 174 mA is the highest supported 2 mA step below that limit. The 350 mAh capacity is not a 350 mA charging limit. Other batteries need their own validated profile; generic builds leave charging disabled. The USB-only image disables charging and reports no battery.</p>
+    <p class="note">Charge only with the battery between 0 and 45 °C. The board's fixed 10 kΩ NTC input does not measure pouch temperature.</p>
+    <p class="note">Earlier firmware passed CI, build, flashing and a bounded boot check with 174 mA / 4.20 V register readback. Those initial checks used the earlier switch polarity. The revised open-on/ground-off logic and BOOT sleep/wake subsequently passed GPIO simulation on the real board; that test used debugger idle and did not verify physical contacts or normal deep sleep. Physical USER/BOOT wake, RGB colors, charging current and deep-sleep current still need measurement. The latest radio-heartbeat build passed a 107-second active/standby/resume check without a tag restart or false unpaired state; its status colors were checked through software/PWM state, not by observing the LED.</p>
+  </section>
+  <p class="note">This link contains public device identifiers only. Pairing credentials are kept in a separate NFC record and are not read by this page.</p>
+  <p><a href="./">Open the data logger</a></p>
+</main>
+<script id="chest-help-identity">
+'use strict';
+function chestHelpIdentity(search) {
+  const params = new URLSearchParams(search), board = params.get('board'), tag = params.get('tag');
+  return {
+    board: board && /^[0-9a-f]{4}$/i.test(board) ? board.toUpperCase() : null,
+    tag: tag && /^[0-9a-f]{16}$/i.test(tag) && !/^0{16}$/.test(tag) ? tag.toUpperCase() : null,
+  };
+}
+</script>
+<script>
+'use strict';
+const identity = chestHelpIdentity(location.search);
+document.getElementById('boardId').textContent = identity.board || 'not specified';
+document.getElementById('tagId').textContent = identity.tag || 'not specified';
+</script>
+</body>
+</html>

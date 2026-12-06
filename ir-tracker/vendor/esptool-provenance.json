@@ -1,0 +1,11 @@
+{
+  "name": "esptool-js",
+  "version": "0.7.1",
+  "source": "https://github.com/espressif/esptool-js/releases/tag/v0.7.1",
+  "npm": "https://registry.npmjs.org/esptool-js/-/esptool-js-0.7.1.tgz",
+  "archive_sha256": "2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9",
+  "bundle": "esptool-0.7.1.js",
+  "bundle_sha256": "d6a4b0b7c9b747a7370cfa976164a962f56332d5faa7c3b45cdb95a2a8b1d456",
+  "license": "Apache-2.0",
+  "notes": "Unmodified official npm bundle, including flash stubs and compression. No runtime network dependencies. License notices for bundled dependency families are included alongside it."
+}

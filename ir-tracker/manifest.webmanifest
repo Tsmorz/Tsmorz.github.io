@@ -1,0 +1,1 @@
+{"id":"./","name":"IR Tracker Device Workspace","short_name":"IR Tracker","description":"P4 cameras, nRF controllers, calibration and firmware updates","start_url":"./","scope":"./","display":"standalone","background_color":"#e3e0d8","theme_color":"#f4f2ec","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
