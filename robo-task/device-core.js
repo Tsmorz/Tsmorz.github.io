@@ -8,7 +8,7 @@
   const UUID = Object.freeze({
     service: '6f524c01-0001-4a3c-9d21-1122334455aa',
     status: '6f524c01-000d-4a3c-9d21-1122334455aa',
-    trigger: '6f524c01-0013-4a3c-9d21-1122334455aa',
+    trigger: '6f524c01-0019-4a3c-9d21-1122334455aa', // was -0013- (now the IMU calibration's) on 1BDE until 2026-12-15
     contact: '6f524c01-0014-4a3c-9d21-1122334455aa',
   });
   const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(value) ? value : lo));
