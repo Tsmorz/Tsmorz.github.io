@@ -16,6 +16,9 @@ const CMD = { INFO: 0x00, CONNECT: 0x02, DISCONNECT: 0x03, TRANSFER_CONFIGURE: 0
 const INFO = { VENDOR: 0x01, PRODUCT: 0x02, SERIAL: 0x03, FIRMWARE: 0x04 };
 const ACK = { OK: 1, WAIT: 2, FAULT: 4, NONE: 7 };
 const SWD_CLOCK_HZ = 1_000_000; // what the board's own OpenOCD script uses
+// 1, 2 and 4 MHz worked on 1BDE; asked for 8, its probe stopped answering USB altogether until the
+// board was unplugged (2026-12-13).
+const MAX_SWD_CLOCK_HZ = 4_000_000;
 // The probe retries a WAIT (the bus busy, e.g. RRAM finishing a write) this often before giving up.
 const WAIT_RETRIES = 1000;
 
@@ -67,6 +70,9 @@ const RRAMC_BUFSTATUS_WRITEBUFEMPTY = RRAMC + 0x418;
 const RRAMC_CONFIG = RRAMC + 0x500;
 const RRAMC_CONFIG_WRITE_ONE_LINE = 0x101; // WEN, a one-line (16-byte) write buffer
 
+/** The chip's side failed (resetting, unpowered, busy) while the probe still answers: worth retrying. */
+export class SwdError extends Error {}
+
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const le32 = (value) => [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
 const u32 = (bytes, at) => (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
@@ -110,8 +116,10 @@ export async function openProbe(device) {
 
 /** CMSIS-DAP commands and ADIv5 register access over SWD, one command in flight at a time. */
 export class Dap {
-  constructor(transport) {
+  constructor(transport, { clockHz = SWD_CLOCK_HZ } = {}) {
+    if (!(clockHz > 0 && clockHz <= MAX_SWD_CLOCK_HZ)) throw new RangeError(`an SWD clock of ${clockHz} Hz could hang the USB programmer`);
     this.transport = transport;
+    this.clockHz = clockHz;
     this.select = null; // DP SELECT as last written
     // DAP_TransferBlock's headers: 4 bytes back on a read, 5 bytes out on a write.
     this.readBlockWords = Math.floor((transport.packetSize - 4) / 4);
@@ -142,7 +150,7 @@ export class Dap {
     const ok = (reply, what) => {
       if (reply[1] !== 0) throw new Error(`the USB programmer refused ${what}`);
     };
-    ok(await this.command([CMD.SWJ_CLOCK, ...le32(SWD_CLOCK_HZ)]), "the SWD clock");
+    ok(await this.command([CMD.SWJ_CLOCK, ...le32(this.clockHz)]), "the SWD clock");
     if ((await this.command([CMD.CONNECT, 1]))[1] !== 1) throw new Error("the USB programmer refused SWD mode");
     ok(await this.command([CMD.TRANSFER_CONFIGURE, 0, WAIT_RETRIES & 0xff, WAIT_RETRIES >> 8, 0, 0]), "the transfer settings");
     this.select = null;
@@ -172,10 +180,10 @@ export class Dap {
 
   static checkAck(reply, ackAt, what) {
     const ack = reply[ackAt] & 0x7;
-    if (reply[ackAt] & 0x8) throw new Error(`${what}: SWD protocol error`);
+    if (reply[ackAt] & 0x8) throw new SwdError(`${what}: SWD protocol error`);
     if (ack === ACK.OK) return;
-    if (ack === ACK.NONE) throw new Error(`${what}: the chip doesn't answer on SWD`);
-    throw new Error(`${what}: ${ack === ACK.WAIT ? "the chip stayed busy" : "the chip refused the access"}`);
+    if (ack === ACK.NONE) throw new SwdError(`${what}: the chip doesn't answer on SWD`);
+    throw new SwdError(`${what}: ${ack === ACK.WAIT ? "the chip stayed busy" : "the chip refused the access"}`);
   }
 
   async transfer(request, value) {
@@ -185,6 +193,33 @@ export class Dap {
     Dap.checkAck(reply, 2, what);
     if (reply[1] !== 1) throw new Error(`${what}: not done`);
     return request & READ ? u32(reply, 3) : undefined;
+  }
+
+  /**
+   * Several AP0 memory accesses (memRead(), memWrite()) in as few packets as they fit, in order.
+   * Resolves with the words read. One packet is one USB round trip, ~1 ms, whatever it holds.
+   */
+  async memory(accesses) {
+    await this.selectAp(MEM_AP, DRW);
+    const words = [];
+    for (let at = 0; at < accesses.length; ) {
+      const body = [];
+      let [count, reads] = [0, 0];
+      for (; at + count < accesses.length; count++) {
+        const { request, value } = accesses[at + count];
+        const bytes = request & READ ? [request] : [request, ...le32(value)];
+        const replyBytes = 3 + 4 * (reads + (request & READ ? 1 : 0));
+        if (3 + body.length + bytes.length > this.transport.packetSize || replyBytes > this.transport.packetSize) break;
+        body.push(...bytes);
+        if (request & READ) reads++;
+      }
+      const reply = await this.command([CMD.TRANSFER, 0, count, ...body]);
+      Dap.checkAck(reply, 2, "memory access");
+      if (reply[1] !== count) throw new SwdError("memory access: not done");
+      for (let i = 0; i < reads; i++) words.push(u32(reply, 3 + 4 * i));
+      at += count;
+    }
+    return words;
   }
 
   readDp(register) {
@@ -250,7 +285,7 @@ export class Dap {
     for (let i = 0; i < 100; i++) {
       if (((await this.readDp(DP.CTRL_STAT)) & POWER_UP_ACK) >>> 0 === POWER_UP_ACK) return;
     }
-    throw new Error("the chip's debug port didn't power up");
+    throw new SwdError("the chip's debug port didn't power up");
   }
 
   async powerDown() {
@@ -258,6 +293,11 @@ export class Dap {
     await this.writeDp(DP.CTRL_STAT, 0);
   }
 }
+
+// Dap.memory()'s accesses. TAR steps by itself after each word, within a 1 KB window.
+const setAddress = (address) => ({ request: AP_ACCESS | TAR, value: address });
+export const memRead = (address, count = 1) => [setAddress(address), ...new Array(count).fill({ request: AP_ACCESS | READ | DRW })];
+export const memWrite = (address, words) => [setAddress(address), ...words.map((value) => ({ request: AP_ACCESS | DRW, value }))];
 
 /** The board's BLE name suffix, as src/board_id/ derives it from Zephyr's hwinfo device ID. */
 export function boardIdFromDeviceId(deviceId0, deviceId1) {

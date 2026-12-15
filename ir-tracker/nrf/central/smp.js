@@ -255,14 +255,19 @@ export function smpError(body) {
 
 // ---- image upload ------------------------------------------------------------------------------
 /** The body of one upload request; the first also carries the image's total length. */
-export function uploadBody(totalLength, offset, chunk) {
-  return offset === 0 ? { image: 0, len: totalLength, off: 0, data: chunk } : { off: offset, data: chunk };
+/**
+ * An image upload request's body. The first carries the image's length and, given `sha` (the whole
+ * file's SHA-256), the hash the board checks what it wrote against after the last piece.
+ */
+export function uploadBody(totalLength, offset, chunk, sha = null) {
+  if (offset !== 0) return { off: offset, data: chunk };
+  return sha ? { image: 0, len: totalLength, off: 0, sha, data: chunk } : { image: 0, len: totalLength, off: 0, data: chunk };
 }
 
 /** The most image bytes a request starting at `offset` can carry and still fit `frameLimit`. */
-export function uploadChunkLength(frameLimit, totalLength, offset) {
+export function uploadChunkLength(frameLimit, totalLength, offset, sha = null) {
   // The byte string's length header grows by up to 2 bytes once it holds data (< 64 KB).
-  const overhead = SMP_HEADER_BYTES + cborEncode(uploadBody(totalLength, offset, new Uint8Array(0))).length + 2;
+  const overhead = SMP_HEADER_BYTES + cborEncode(uploadBody(totalLength, offset, new Uint8Array(0), sha)).length + 2;
   return Math.max(0, Math.min(totalLength - offset, frameLimit - overhead));
 }
 

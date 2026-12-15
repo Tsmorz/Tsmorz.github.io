@@ -1,5 +1,8 @@
 import { runEndurance } from "./endurance.js";
 import { healthSummary, diagnostics, downloadDiagnostics, wiringChoices } from "./device-health.js";
+import { crashFileName, crashSummary } from "./crash.js";
+import { appendBoardLog, timingSummary } from "./timing.js";
+import { controllerHealth } from "./controller-health.js";
 import { bindProfileEditor } from "./profile-view.js";
 import { Board, DISPLAY_DECIMATION, ENVELOPE_SECONDS, TRACE_POINTS } from "./board.js";
 import { fitCanvas, hairline } from "./canvas.js";
@@ -12,8 +15,9 @@ import { initReplay, openDroppedRecording, openReplayFiles, replayShown } from "
 import { clockRoleChanges } from "./clock-roles.js";
 import { syncBoard } from "./settings-sync.js";
 import { calibrateDialogOpen, describeCalibration, initCalibrate, renderCalibrate } from "./calibrate-view.js";
-import { FACE_TOLERANCE_DEG } from "./imu-calibration.js";
-import { initSpeech, pushToTalk, renderSpeech } from "./speech-view.js";
+import { FACE_TOLERANCE_DEG, isUncalibrated } from "./imu-calibration.js";
+import { initSpeech, pushToTalk, renderSpeech, speechState, startSpeech, stopSpeech } from "./speech-view.js";
+import { speechDevices } from "./speech.js";
 import { actuatorDialogOpen, initActuators, renderActuatorSummary, renderActuators } from "./actuator-view.js";
 import { initHaptics, renderHaptics } from "./haptics-view.js";
 import { initJoystick, joystickDialogOpen, renderJoystick, renderJoystickKey } from "./joystick-view.js";
@@ -24,6 +28,7 @@ import {
   formatReading, ledDisplayColor, levelFraction, loudestIndex, meterFraction, peakOf, peakToDbfs, pickRange, recentPeak,
 } from "./signal.js";
 import { ACCEL_RANGES_G, DATA_SERVICE, GYRO_RANGES_DPS, AUDIO_SERVICE, LOG_SERVICE, TELEMETRY_SERVICE, UNCALIBRATED, encodeTemperatureOffset } from "./wire.js";
+import { awaitConfirmation } from "./dfu.js";
 import { SMP_SERVICE, parseMcubootImage } from "./smp.js";
 import { Dap, Nrf54lm20a, PROBE_FILTER, openProbe } from "./swd.js";
 import { flashOverUsb, readImageFile, signingKeyCheck } from "./usbflash.js";
@@ -33,6 +38,8 @@ import { sessionShareFiles, shareSize } from "./share.js";
 import { boardName, tappedBoardId, tappedPairingCode, withoutTappedBoard } from "./tapped.js";
 import { moveBoard, parseSavedOrder, sortByOrder } from "./board-order.js";
 import { drawList, mixColors } from "./board-model.js";
+import { initCentralLayout } from "./central-layout.js";
+import { controllerUpdateBlocker, controllerUpdateDevices, matchingControllerProbes } from "./controller-update-devices.js";
 
 const $ = (id) => document.getElementById(id);
 let profileEditor = null;
@@ -43,6 +50,12 @@ const USER_LAMP_MIN_MS = 100;
 
 const boards = new Map(); // by Web Bluetooth device id
 let selected = null;
+// The board log panel's board and lines (syncBoardLog()). Up here with the rest of the page's state:
+// renderBoards() reads it, and a `let` it reached before its declaration threw and stopped the
+// whole module there, leaving Settings dead.
+let boardLog = { board: null, lines: [], partial: "" };
+let boardLogWatching = false; // Watch board log pressed: the selected board streams its log only while it is
+let centralFirmware = null;
 // A live recording: its boards (members, by device id) and where their rows are spooled. See
 // "recording live" below.
 // `retired`: the earlier parts of boards that restarted mid-recording (startPart()), still saved.
@@ -113,31 +126,48 @@ $("theme").addEventListener("click", () => {
   readColors();
 });
 darkQuery.addEventListener("change", readColors);
+// The centralized workspace can change this same-origin page's theme without
+// clicking its toggle. Refresh the cached canvas palette and controls as well
+// as CSS; observing only this attribute avoids changes made by readColors().
+new MutationObserver(readColors).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ["data-theme"],
+});
 readColors();
 
 // Settings (mouse, lights, firmware update, latency, the seen-working checklist) open in a drawer over the page's
 // right edge, just below the header, so they never take room from the panels.
 function setSettingsOpen(open) {
   const drawer = $("settings-drawer");
-  drawer.style.top = `${Math.max(0, document.querySelector("header").getBoundingClientRect().bottom)}px`;
+  const top = document.querySelector("header").getBoundingClientRect().bottom;
+  const offset = window.P4_CENTRAL_WORKSPACE ? document.body.getBoundingClientRect().top : 0;
+  drawer.style.top = `${Math.max(0, top - offset)}px`;
+  drawer.style.maxHeight = window.P4_CENTRAL_WORKSPACE ? `${Math.max(0, innerHeight - top)}px` : "";
   drawer.hidden = !open;
   $("settings").setAttribute("aria-expanded", String(open));
 }
 $("settings").addEventListener("click", () => setSettingsOpen($("settings-drawer").hidden));
 $("settings-close").addEventListener("click", () => setSettingsOpen(false));
 window.addEventListener("resize", () => !$("settings-drawer").hidden && setSettingsOpen(true));
-const drawerDialogOpen = () => $("fw-dialog").open || $("panel-dialog").open || $("act-dialog").open || $("joy-dialog").open;
+const drawerDialogOpen = () => ["fw-dialog", "panel-dialog", "cal-dialog", "act-dialog", "joy-dialog"].some((id) => $(id).open) || !!document.querySelector(":popover-open");
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("settings-drawer").hidden && !drawerDialogOpen()) setSettingsOpen(false);
 });
-// A press anywhere else closes it too, except on its own key (which toggles it) and in the
-// dialogs it opens. The press still does whatever it was for, e.g. picks a board.
-document.addEventListener("pointerdown", (event) => {
-  const drawer = $("settings-drawer");
-  if (drawer.hidden || drawerDialogOpen()) return;
-  if (drawer.contains(event.target) || $("settings").contains(event.target)) return;
-  setSettingsOpen(false);
-});
+// The central workspace owns cross-shadow/iframe gestures. Standalone pages
+// require both pointer ends outside so dragging a slider or selecting text
+// beyond the drawer never dismisses it.
+if (!(window.P4_CENTRAL_WORKSPACE && window.P4Dismiss)) {
+  let drawerPress = null;
+  const outsideDrawer = (event) => !$("settings-drawer").contains(event.target) && !$("settings").contains(event.target);
+  document.addEventListener("pointerdown", (event) => {
+    drawerPress = !$("settings-drawer").hidden && !drawerDialogOpen() && event.isPrimary !== false && event.button === 0 && outsideDrawer(event) ? event.pointerId : null;
+  });
+  document.addEventListener("pointerup", (event) => {
+    const pressed = drawerPress; drawerPress = null;
+    if (pressed !== null && pressed === event.pointerId && !$("settings-drawer").hidden && !drawerDialogOpen() && outsideDrawer(event)) setSettingsOpen(false);
+  });
+  document.addEventListener("pointercancel", () => { drawerPress = null; });
+}
 
 // ---- draggable seams ----------------------------------------------------------------------
 // In the laptop layout the seams between panels can be dragged, or moved with the arrow keys once
@@ -618,14 +648,14 @@ function drawGhost(ctx, toPixels, ghost) {
   ctx.restore();
 }
 
-// What to tip: an arrow out of the side that must face up, an UP mark straight above the board, and
-// a wide curved arrow, its dashes running toward the mark, from the one to the other.
-function drawGuideTarget(ctx, toScreen, q, { axis, sign, name }) {
-  const unit = [0, 0, 0];
-  unit[axis] = sign;
+// What to tip: an arrow out of the side that must face up (a face's `axis` and `sign`, or any board
+// direction `vector`), an UP mark straight above the board, and a wide curved arrow, its dashes
+// running toward the mark, from the one to the other.
+function drawGuideTarget(ctx, toScreen, q, { axis, sign, vector, name, toleranceDeg = FACE_TOLERANCE_DEG }) {
+  const unit = vector ?? [0, 1, 2].map((k) => (k === axis ? sign : 0));
   const now = rotateVector(q, unit);
   const offDeg = (Math.acos(Math.max(-1, Math.min(1, now[2]))) * 180) / Math.PI;
-  const aligned = offDeg <= FACE_TOLERANCE_DEG;
+  const aligned = offDeg <= toleranceDeg;
   const mark = toScreen([0, 0, 1.12]);
   const MARK_RADIUS = 13;
 
@@ -1322,11 +1352,15 @@ function renderBoards() {
   if (joystickDialogOpen()) renderJoystick();
   renderIrLeds();
   renderSpeech();
+  centralFirmware?.publish();
 }
 setInterval(renderBoards, 250);
 
 setInterval(() => {
-  for (const board of boards.values()) { board.tick(); if (board.streamsReady) board.refreshHealth().catch(() => {}); }
+  for (const board of boards.values()) {
+    board.tick();
+    if (board.streamsReady) { board.refreshHealth().catch(() => {}); if (board === selected) board.refreshTiming().catch(() => {}); }
+  }
 }, 1000);
 
 function select(board) {
@@ -1365,7 +1399,7 @@ function askForPairing(wanted) {
 }
 
 function showTappedBoard() {
-  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Add board";
+  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Connect board";
   if (tappedBoard) setStatus(`Opened from board ${tappedBoard}'s tag: press Connect ${tappedBoard}`);
 }
 
@@ -1434,9 +1468,9 @@ async function addBoard() {
       const unpaired = error.name === "SecurityError" || /authenticat|pair|insufficient|unknown reason/i.test(error.message);
       if (!transient || Date.now() + RECONNECT_PAUSE_MS >= deadline) {
         setStatus(saved
-          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Add board again and wait a moment before picking it`
-          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), Add board, and enter the code from its USB console`
-          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then Add board`
+          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Choose Connect board again and wait a moment before picking it`
+          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), choose Connect board, and enter the code from its USB console`
+          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then choose Connect board`
             : `Couldn't connect to ${device.name}: ${error.message}`, { bad: true });
         return;
       }
@@ -1630,7 +1664,7 @@ async function keepConnected(device, name, { asleep = false } = {}) {
       const slow = Date.now() >= slowFrom;
       if (!toldToAdd && Date.now() >= forgottenAt) {
         toldToAdd = true;
-        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then Add board`, { bad: true });
+        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then choose Connect board`, { bad: true });
       }
       if (slow && !warned) {
         warned = true;
@@ -1934,6 +1968,8 @@ function memberMeta(board, late, part) {
         accel_offset_g: board.imuCalibration.accelOffsetG,
         accel_gain: board.imuCalibration.accelGain,
         gyro_gain: board.imuCalibration.gyroGain,
+        accel_cross: board.imuCalibration.accelCross,
+        gyro_cross: board.imuCalibration.gyroCross,
       },
     }),
     ...(late && { joined: new Date().toISOString() }),
@@ -2207,7 +2243,7 @@ $("record").addEventListener("click", async () => {
 
 // Leaving mid-recording, mid-upload or mid-update stops it, so the browser asks first.
 window.addEventListener("beforeunload", (event) => {
-  if (recorder.active || saveRecovery.size || flashBusy.upload || [...firmwareJobs.values()].some((job) => job.active)) event.preventDefault();
+  if (recorder.active || saveRecovery.size || flashBusy.upload || usbFlashing || [...firmwareJobs.values()].some((job) => job.active)) event.preventDefault();
 });
 // The last rows, in case the page is closing.
 window.addEventListener("pagehide", () => recorder.active && flushRecording());
@@ -2769,7 +2805,7 @@ function renderImuCalibration() {
   const board = selected;
   const cal = board?.connected ? board.imuCalibration : null;
   $("imu-cal-open").disabled = !cal;
-  $("imu-cal-clear").disabled = !cal || [...cal.accelOffsetG, ...cal.accelGain, ...cal.gyroGain].every((v) => v === 0);
+  $("imu-cal-clear").disabled = !cal || isUncalibrated(cal);
   if (!board?.connected) $("imu-cal-status").textContent = "Connect a board to calibrate it.";
   else if (!cal) $("imu-cal-status").textContent = "This board's firmware can't: update it.";
   else $("imu-cal-status").textContent = describeCalibration(cal);
@@ -2849,11 +2885,18 @@ const fwChosen = new Set(); // device ids ticked
 const fwRows = new Map(); // device id -> its <li> in the dialog, kept so a tick survives redraws
 
 function openFirmwareDialog() {
+  if (window.P4_CENTRAL_WORKSPACE && !document.documentElement.hasAttribute("data-central-firmware")) {
+    document.dispatchEvent(new CustomEvent("p4-open-controller-updates", {bubbles: true, composed: true, detail: {deviceKey: selected ? `nrf:bluetooth:${selected.key}` : null}}));
+    return;
+  }
   fwChosen.clear();
   for (const board of boards.values()) if (board.connected && !updateBlocker(board)) fwChosen.add(board.key);
   renderFirmware();
   showFirmwareRoute(firmwareRoute());
-  if (!$("fw-dialog").open) $("fw-dialog").showModal();
+  if (!$("fw-dialog").open) {
+    if (document.documentElement.hasAttribute("data-central-firmware")) $("fw-dialog").show();
+    else $("fw-dialog").showModal();
+  }
 }
 $("fw-open").addEventListener("click", openFirmwareDialog);
 $("fw-close").addEventListener("click", () => $("fw-dialog").close());
@@ -2876,17 +2919,19 @@ $("fw-route").addEventListener("change", () => showFirmwareRoute(firmwareRoute()
 // stays open under it (its own handler leaves it alone while a dialog is open). Both ends of the
 // click must be outside, so a text selection dragged out of the dialog doesn't close it.
 function closeOnBackdropClick(dialog) {
+  if (window.P4_CENTRAL_WORKSPACE && window.P4Dismiss) return;
   const outside = (event) => {
     if (event.target !== dialog) return false;
     const box = dialog.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (event) => (pressedOutside = outside(event)));
-  dialog.addEventListener("click", (event) => {
-    if (pressedOutside && outside(event)) dialog.close();
-    pressedOutside = false;
+  let pressedOutside = null;
+  dialog.addEventListener("pointerdown", (event) => (pressedOutside = event.isPrimary !== false && event.button === 0 && outside(event) ? event.pointerId : null));
+  dialog.addEventListener("pointerup", (event) => {
+    const pressed = pressedOutside; pressedOutside = null;
+    if (dialog.open && pressed !== null && pressed === event.pointerId && outside(event)) dialog.close();
   });
+  dialog.addEventListener("pointercancel", () => { pressedOutside = null; });
 }
 
 async function takeImageFile(file) {
@@ -2938,11 +2983,7 @@ function setFirmwareStatus(text, { bad = false } = {}) {
 
 // Why `board` can't be updated right now, or null if it can.
 function updateBlocker(board) {
-  if (!board.smp) return "firmware predates Bluetooth updates: use the USB cable once";
-  if (["recording", "reading", "erasing"].includes(board.log?.state)) return "stop its flash recording or upload first";
-  if (isRecording(board)) return "stop the recording first";
-  if (firmwareJobs.get(board.key)?.active) return "updating";
-  return null;
+  return controllerUpdateBlocker(board, {recording: isRecording(board), updating: !!firmwareJobs.get(board.key)?.active});
 }
 
 function firmwareRow(key) {
@@ -2962,6 +3003,11 @@ function firmwareRow(key) {
 }
 
 function renderFirmware() {
+  if (window.P4_CENTRAL_WORKSPACE) {
+    const busy = usbFlashing || [...firmwareJobs.values()].some((job) => job.active);
+    $("fw-route").querySelectorAll("input").forEach((input) => { input.disabled = busy; });
+    if ($("central-fw-connect")) $("central-fw-connect").disabled = busy;
+  }
   const image = firmwareImage?.image;
   $("fw-image").textContent = image ? `${firmwareImage.name} · v${image.versionText} · ${(firmwareImage.bytes.length / 1024).toFixed(0)} KB` : "No image chosen";
 
@@ -2998,6 +3044,7 @@ function renderFirmware() {
   $("fw-cancel").hidden = cancelableJobs().length === 0;
   $("fw-update").disabled = !image || ready === 0;
   $("fw-update").textContent = ready > 1 ? `Update ${ready} boards` : "Update";
+  centralFirmware?.publish();
 }
 
 // Jobs still uploading: once a board is told to start the new image, it's past canceling.
@@ -3050,11 +3097,10 @@ async function updateBoard(board) {
     await sleepMs(3000);
     const fresh = await reconnect(device, key);
     setJob(key, { stage: "verifying", text: "checking…" });
-    let verdict = await fresh.verifyFirmware(image);
-    for (let tries = 0; verdict.pending && tries < 3; tries++) {
-      await sleepMs(2000);
-      verdict = await fresh.verifyFirmware(image);
-    }
+    const verdict = await awaitConfirmation(() => fresh.verifyFirmware(image), {
+      sleep: sleepMs,
+      onWait: (left) => setJob(key, { stage: "verifying", text: `running its self-check (${left} s)…` }),
+    });
     if (!verdict.ok) throw new Error(verdict.reason);
     setJob(key, { active: false, stage: "done", name: fresh.displayName, text: `✓ running v${image.versionText}` });
     setStatus(`${fresh.displayName} updated to v${image.versionText}`);
@@ -3103,6 +3149,7 @@ $("fw-update").addEventListener("click", () => {
 const usbImages = { bootloader: null, firmware: null };
 let usbKeyCheck = null; // "match", "mismatch" or "unknown" once both images are in
 let usbFlashing = false;
+let usbFilesLoading = false, usbFileEpoch = 0;
 const USB_STAGE_TEXT = { connecting: "connecting…", erasing: "erasing the chip…", writing: "writing", verifying: "checking", restarting: "restarting…" };
 
 // The last pair that flashed a board is kept in this browser (storage.js, never the published
@@ -3139,16 +3186,20 @@ async function keepUpdatedFirmware({ name, bytes }) {
   if (!keptUsbImages) return;
   const firmware = readImageFile(name, bytes);
   if ((await signingKeyCheck(keptUsbImages.bootloader, firmware)) !== "match") return;
-  if (usbImages.firmware === keptUsbImages.firmware) usbImages.firmware = firmware; // the dialog was showing the kept one
+  if (!usbFlashing && !usbFilesLoading && usbImages.firmware === keptUsbImages.firmware) usbImages.firmware = firmware;
   await keepUsbImages(keptUsbImages.bootloader, firmware);
   renderUsbFlash();
 }
 
 async function prepareUsbFlash() {
+  const epoch = usbFileEpoch;
   await usbImagesRestored;
+  if (usbFlashing || usbFilesLoading || epoch !== usbFileEpoch) return;
   if (keptUsbImages && !usbImages.bootloader && !usbImages.firmware) {
-    Object.assign(usbImages, { bootloader: keptUsbImages.bootloader, firmware: keptUsbImages.firmware });
-    usbKeyCheck = await signingKeyCheck(usbImages.bootloader, usbImages.firmware);
+    const pair = { bootloader: keptUsbImages.bootloader, firmware: keptUsbImages.firmware };
+    const check = await signingKeyCheck(pair.bootloader, pair.firmware);
+    if (usbFlashing || usbFilesLoading || epoch !== usbFileEpoch) return;
+    Object.assign(usbImages, pair); usbKeyCheck = check;
   }
   renderUsbFlash();
 }
@@ -3167,17 +3218,24 @@ function setUsbStatus(text, { bad = false } = {}) {
 
 // Each file is sorted by what it holds, so the two can come in either order, or together.
 async function takeUsbFiles(files) {
+  if (usbFlashing) return;
+  const epoch = ++usbFileEpoch, next = {...usbImages};
+  usbFilesLoading = true; renderUsbFlash(); setUsbStatus("Checking USB firmware files…");
   try {
     for (const file of files) {
       const picked = readImageFile(file.name, new Uint8Array(await file.arrayBuffer()));
-      usbImages[picked.kind] = picked;
+      if (epoch !== usbFileEpoch || usbFlashing) return;
+      next[picked.kind] = picked;
     }
+    const check = next.bootloader && next.firmware ? await signingKeyCheck(next.bootloader, next.firmware) : null;
+    if (epoch !== usbFileEpoch || usbFlashing) return;
+    Object.assign(usbImages, next); usbKeyCheck = check;
     setUsbStatus("");
   } catch (error) {
-    setUsbStatus(error.message, { bad: true });
+    if (epoch === usbFileEpoch && !usbFlashing) setUsbStatus(error.message, { bad: true });
+  } finally {
+    if (epoch === usbFileEpoch) { usbFilesLoading = false; renderUsbFlash(); }
   }
-  usbKeyCheck = usbImages.bootloader && usbImages.firmware ? await signingKeyCheck(usbImages.bootloader, usbImages.firmware) : null;
-  renderUsbFlash();
 }
 
 function renderUsbFlash() {
@@ -3194,7 +3252,10 @@ function renderUsbFlash() {
   }[usbKeyCheck] ?? "";
   $("usb-key").classList.toggle("bad-text", usbKeyCheck === "mismatch");
   if (!navigator.usb) setUsbStatus("This browser has no WebUSB: use Chrome or Edge.", { bad: true });
-  $("usb-flash").disabled = !navigator.usb || usbFlashing || !bootloader || !firmware || usbKeyCheck === "mismatch";
+  $("usb-file").disabled = usbFlashing || usbFilesLoading;
+  $("usb-drop").setAttribute("aria-disabled", String(usbFlashing || usbFilesLoading));
+  $("usb-flash").disabled = !navigator.usb || usbFlashing || usbFilesLoading || !bootloader || !firmware || usbKeyCheck === "mismatch";
+  centralFirmware?.publish();
 }
 
 function showUsbProgress(stage, fraction) {
@@ -3207,36 +3268,41 @@ function showUsbProgress(stage, fraction) {
 }
 
 $("usb-flash").addEventListener("click", async () => {
-  let device;
-  try {
-    device = await navigator.usb.requestDevice({ filters: [PROBE_FILTER] });
-  } catch {
-    return; // the picker was closed
-  }
+  if (usbFlashing || usbFilesLoading || !usbImages.bootloader || !usbImages.firmware || usbKeyCheck === "mismatch") return;
+  const pair = Object.freeze({bootloader: usbImages.bootloader, firmware: usbImages.firmware});
   usbFlashing = true;
+  ++usbFileEpoch;
   renderUsbFlash();
+  renderFirmware();
   $("usb-repair").hidden = true;
   let transport = null;
   let stage = "connecting";
+  let picker = true;
   try {
+    let device = centralFirmware?.selectedProbe();
+    setUsbStatus(device ? "Connecting USB programmer…" : "Choose the controller’s USB programmer…");
+    if (!device) device = await navigator.usb.requestDevice({ filters: [PROBE_FILTER] });
+    picker = false;
     transport = await openProbe(device);
-    const { boardId, wasLocked } = await flashOverUsb(new Nrf54lm20a(new Dap(transport)), usbImages, {
+    const { boardId, wasLocked } = await flashOverUsb(new Nrf54lm20a(new Dap(transport)), pair, {
       onStage: (next) => showUsbProgress((stage = next), 0),
       onProgress: (fraction) => showUsbProgress(stage, fraction),
     });
     const name = `nrf-controller-${boardId}`;
-    setUsbStatus(`✓ ${name} runs v${usbImages.firmware.image.versionText}${wasLocked ? " (it was locked: the erase unlocked it)" : ""}. Add it over Bluetooth.`);
+    setUsbStatus(`✓ ${name}: v${pair.firmware.image.versionText} written and read back${wasLocked ? " (the erase unlocked it)" : ""}. Reconnect over Bluetooth to verify the running firmware.`);
     $("usb-repair").hidden = false;
     setStatus(`${name} flashed over USB: pair it over Bluetooth again. Until it has been unplugged (and any battery disconnected) once, it wakes straight back up from sleep`);
-    await keepUsbImages(usbImages.bootloader, usbImages.firmware);
+    await keepUsbImages(pair.bootloader, pair.firmware);
     renderUsbFlash();
   } catch (error) {
-    setUsbStatus(`Failed: ${error.message}`, { bad: true });
+    if (picker && (error.name === "NotFoundError" || error.name === "AbortError")) setUsbStatus("USB connection cancelled. No firmware was written.");
+    else setUsbStatus(`Failed: ${error.message}`, { bad: true });
   } finally {
     await transport?.close().catch(() => {});
     $("usb-bar").hidden = true;
     usbFlashing = false;
     renderUsbFlash();
+    renderFirmware();
   }
 });
 
@@ -3290,12 +3356,14 @@ $("latency-copy").addEventListener("click", async () => {
 // (replay-view.js). Boards stay connected and recordings carry on underneath.
 initReplay({ getColors: () => colors });
 initCalibrate({ getBoard: () => selected, drawPose, drawBoardPicture, setStatus });
-initSpeech({ getBoard: () => selected, isRecording: () => recorder.active });
+initSpeech({ getBoard: () => selected, isRecording: () => recorder.active || !!window.P4AudioSources?.locked,
+  getTranscriptIntent: window.P4_CENTRAL_WORKSPACE ? () => window.P4VoiceWorkspace?.transcriptIntent?.() : undefined,
+  onTranscript: window.P4_CENTRAL_WORKSPACE ? (detail) => window.dispatchEvent(new CustomEvent("p4-transcript", {detail})) : undefined });
 initActuators({ getBoard: () => selected });
 initHaptics({ getBoard: () => selected, getBoards: () => boards.values() });
 initJoystick({ getBoard: () => selected });
 initIrLeds({ getBoard: () => selected, setStatus });
-initWhatsNew({ getBoards: () => [...boards.values()] });
+initWhatsNew({ getBoards: () => [...boards.values()], central: !!window.P4_CENTRAL_WORKSPACE });
 function showReplay(show) {
   if (show) $("panel-dialog").close(); // a session dropped on the page opens Replay from over it
   $("replay").hidden = !show;
@@ -3310,9 +3378,115 @@ renderBoards();
 renderMouse();
 renderLatency();
 showTappedBoard();
+const centralLayout = initCentralLayout(document, window);
+if (window.P4_CENTRAL_WORKSPACE) {
+  const probes = new Map(), probeKeys = new WeakMap(); let nextProbe = 0, selectedProbeKey = "", inventory = "";
+  const devices = () => {
+    const snapshot = controllerUpdateDevices(boards.values(), firmwareJobs, probes, updateBlocker);
+    if (usbFlashing) {
+      const selected = snapshot.find((device) => device.key === selectedProbeKey);
+      if (selected) { selected.updating = true; selected.available = false; selected.reason = "USB update in progress"; }
+      else snapshot.push({key: "nrf:usb:active", kind: "controller", transport: "usb", connected: true, available: false,
+        name: "Controller USB update", model: "XIAO nRF54LM20A", version: null, role: null, reason: "USB update in progress", updating: true});
+    }
+    return snapshot;
+  };
+  const publish = () => {
+    const snapshot = devices(), next = JSON.stringify(snapshot);
+    if (next === inventory) return;
+    inventory = next;
+    document.dispatchEvent(new CustomEvent("p4-controllerschange", {bubbles: true, composed: true}));
+  };
+  const refreshDevices = async () => {
+    if (navigator.usb?.getDevices) {
+      try {
+        const found = matchingControllerProbes(await navigator.usb.getDevices(), PROBE_FILTER);
+        probes.clear();
+        for (const probe of found) {
+          let key = probeKeys.get(probe);
+          if (!key) { key = `nrf:usb:${probe.serialNumber || "granted"}:${++nextProbe}`; probeKeys.set(probe, key); }
+          probes.set(key, probe);
+        }
+      } catch (_) { probes.clear(); }
+    }
+    publish(); return devices();
+  };
+  const selectDevice = (key) => {
+    const device = devices().find((item) => item.key === key);
+    if (!device) return false;
+    fwChosen.clear(); selectedProbeKey = "";
+    if (device.transport === "bluetooth") fwChosen.add(key.slice("nrf:bluetooth:".length));
+    else selectedProbeKey = key;
+    document.body.dataset.controllerTarget = "known";
+    const radio = $("fw-route").querySelector(`input[value="${device.transport}"]`);
+    radio.checked = true; showFirmwareRoute(device.transport); renderFirmware(); return true;
+  };
+  const inline = (on, {deviceKey, transport} = {}) => {
+    const dialog = $("fw-dialog");
+    if (dialog.open) dialog.close();
+    document.documentElement.toggleAttribute("data-central-firmware", on);
+    document.body.classList.toggle("central-firmware", on);
+    if (!on) { delete document.body.dataset.controllerTarget; return; }
+    document.body.dataset.controllerTarget = "manual";
+    setSettingsOpen(false);
+    const detected = deviceKey ? devices().find((device) => device.key === deviceKey) : null;
+    if (detected) { selectDevice(deviceKey); transport = detected.transport; }
+    else {
+      fwChosen.clear(); selectedProbeKey = "";
+      const available = devices().filter((device) => device.transport === "bluetooth" && device.available);
+      if (!deviceKey && available.length === 1) fwChosen.add(available[0].key.slice("nrf:bluetooth:".length));
+      if (deviceKey) setFirmwareStatus("The selected controller disconnected. Reconnect it or choose another device.", {bad: true});
+    }
+    if (transport === "usb" || transport === "bluetooth") {
+      $("fw-route").querySelector(`input[value="${transport}"]`).checked = true;
+      showFirmwareRoute(transport);
+    } else showFirmwareRoute(firmwareRoute());
+    renderFirmware(); dialog.show();
+  };
+  centralFirmware = {devices, publish, refreshDevices, selectDevice, inline, connect: addBoard,
+    health: () => controllerHealth(boards.values()),
+    openSpeech() { setSettingsOpen(false); centralLayout?.show("audio"); $("talk").scrollIntoView({block: "nearest"}); },
+    speechDevices() {
+      const state = speechState();
+      return speechDevices(boards.values(), {recording: recorder.active, busy: ["starting", "listening", "loading", "transcribing"].includes(state.phase) || usbFlashing,
+        busyReason: usbFlashing ? "Wait for the controller USB update" : null,
+        updating: new Set([...firmwareJobs].filter(([, job]) => job.active).map(([key]) => key))});
+    },
+    async startSpeech(key) {
+      const source = this.speechDevices().find((device) => device.key === key);
+      return source?.available ? await startSpeech(boards.get(key)) : false;
+    },
+    audioSource(key) { return this.speechDevices().some((device) => device.key === key && device.available) ? boards.get(key) || null : null; },
+    async startRelayedSpeech(source) {
+      if (recorder.active || usbFlashing || flashBusy.upload || !source?.key?.startsWith("camera:") || !source.connected || !source.canStreamAudio ||
+          typeof source.startAudioStream !== "function" || typeof source.stopAudioStream !== "function") return false;
+      return await startSpeech(source);
+    },
+    async startComputerSpeech(source) {
+      if (recorder.active || usbFlashing || flashBusy.upload || source?.key !== "computer:default" || source.sourceKind !== "computer" ||
+          !source.connected || !source.canStreamAudio || typeof source.startAudioStream !== "function" ||
+          typeof source.stopAudioStream !== "function") return false;
+      return await startSpeech(source);
+    },
+    stopSpeech, speechState,
+    selectedProbe() {
+      if (!document.documentElement.hasAttribute("data-central-firmware") || !selectedProbeKey) return null;
+      const probe = probes.get(selectedProbeKey);
+      if (!probe) throw new Error("The selected controller programmer disconnected. Reconnect it and select it again.");
+      return probe;
+    },
+  };
+  window.P4CentralControllers = centralFirmware;
+  $("central-fw-connect").hidden = false;
+  $("central-fw-connect").addEventListener("click", addBoard);
+  navigator.usb?.addEventListener?.("connect", refreshDevices);
+  navigator.usb?.addEventListener?.("disconnect", refreshDevices);
+  void refreshDevices(); publish();
+}
 
 
 profileEditor = bindProfileEditor($("hardware-profile"), {
+  expanded: !!window.P4_CENTRAL_WORKSPACE,
   save: async (profile, key) => {
     const board = boards.get(key);
     if (!board?.connected || board !== selected) throw Error("The selected board changed; reopen its profile");
@@ -3332,9 +3506,96 @@ function renderDeviceHealth() {
   $("device-health").textContent = summary.text;
   $("device-health").dataset.state = summary.state;
   $("export-diagnostics").disabled = !selected;
+  $("storage-mode").disabled = !(selected?.connected && selected.chars?.power);
+  const timing = timingSummary(selected?.connected ? selected.timing : null);
+  $("timing-health").hidden = !timing;
+  $("timing-health").textContent = timing?.text ?? "";
+  $("timing-health").dataset.state = timing?.state ?? "";
+  // Shown even where it doesn't apply, disabled, like Storage mode: the workspace lays Device health
+  // out with every control in view (central-layout.js), no folds.
+  const logged = Boolean(selected?.connected && selected.chars?.boardLog);
+  if (!logged) boardLogWatching = false;
+  $("board-log-watch").disabled = !logged;
+  syncBoardLog();
+  const crash = selected?.connected ? selected.crash : null;
+  $("crash-report").hidden = !crash;
+  $("crash-report").textContent = crashSummary(crash);
+  $("crash-download").disabled = $("crash-clear").disabled = !crash?.present;
   profileEditor?.sync(selected?.hardwareProfile, selected?.key, Boolean(selected?.connected),
     wiringChoices(selected?.health?.role, selected?.hardwareProfile?.wiring));
 }
+// The board log (timing.js): the selected board's own log lines, live, while the panel is open.
+function renderBoardLog() {
+  const pre = $("board-log");
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "");
+  const empty = !boardLog.lines.length && !boardLog.partial;
+  pre.hidden = empty && !boardLog.board;
+  $("board-log-download").disabled = $("board-log-clear").disabled = empty;
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+function syncBoardLog() {
+  const watch = $("board-log-watch");
+  watch.setAttribute("aria-pressed", String(boardLogWatching));
+  watch.textContent = boardLogWatching ? "Stop watching" : "Watch board log";
+  const board = boardLogWatching && selected?.connected && selected.chars?.boardLog ? selected : null;
+  if (boardLog.board && boardLog.board !== board) {
+    boardLog.board.watchBoardLog(null).catch(() => {});
+    boardLog.board = null;
+    renderBoardLog();
+  }
+  if (!board || boardLog.board) return;
+  boardLog = { board, lines: [], partial: "" };
+  renderBoardLog();
+  board.watchBoardLog((text) => {
+    ({ lines: boardLog.lines, partial: boardLog.partial } = appendBoardLog(boardLog.lines, boardLog.partial, text));
+    renderBoardLog();
+  }).catch((error) => {
+    boardLog.board = null;
+    $("board-log").hidden = false;
+    $("board-log").textContent = `${board.displayName}: ${error.message}.`;
+  });
+}
+$("board-log-watch").addEventListener("click", () => {
+  boardLogWatching = !boardLogWatching;
+  syncBoardLog();
+});
+$("board-log-download").addEventListener("click", () => {
+  const text = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "") + "\n";
+  const name = `board-log-${boardLog.board?.boardId ?? selected?.boardId ?? "board"}-${Date.now()}.txt`;
+  download(new File([text], name, { type: "text/plain" })).catch(() => {});
+});
+$("board-log-clear").addEventListener("click", () => {
+  boardLog.lines = [];
+  boardLog.partial = "";
+  renderBoardLog();
+});
+
+$("crash-download").addEventListener("click", async () => {
+  const board = selected;
+  if (!board?.connected) return;
+  $("crash-download").disabled = true;
+  try {
+    const { bytes } = await board.downloadCrash((part) => ($("crash-report").textContent = `Reading the crash report… ${Math.round(part * 100)}%`));
+    if (bytes) await download(new File([bytes], crashFileName(board.boardId), { type: "application/octet-stream" }));
+    renderDeviceHealth();
+  } catch (error) {
+    $("crash-report").textContent = `${board.displayName}: ${error.message}.`;
+  } finally {
+    $("crash-download").disabled = !(selected?.connected && selected.crash?.present);
+  }
+});
+$("storage-mode").addEventListener("click", () => {
+  const board = selected;
+  if (!board?.connected) return;
+  if (!confirm(`Put ${board.displayName} into storage? It switches its own power off completely, using less than sleep, and only USB power wakes it: not USER, motion or a phone.`)) return;
+  board.sleeping = true;
+  board.store().then(() => setStatus(`${board.displayName} is in storage: plug in USB power to wake it`))
+    .catch((error) => { board.sleeping = false; setStatus(`${board.displayName}: ${error.message}`, { bad: true }); });
+});
+$("crash-clear").addEventListener("click", () => {
+  selected?.clearCrash().then(renderDeviceHealth).catch((error) => ($("crash-report").textContent = error.message));
+});
 $("export-diagnostics").addEventListener("click", () => {
   if (!selected) return;
   downloadDiagnostics(diagnostics({ boardId: selected.boardId, health: selected.health, profile: selected.hardwareProfile,
@@ -3384,8 +3645,7 @@ $("endurance-start").addEventListener("click", async () => {
       if (result.alreadyRunning) return "already-running";
       await sleepMs(3000);
       board = await reconnect(device, key); select(board);
-      let verdict = await board.verifyFirmware(chosenImage.image);
-      for (let i = 0; verdict.pending && i < 3; i++) { await sleepMs(2000); verdict = await board.verifyFirmware(chosenImage.image); }
+      const verdict = await awaitConfirmation(() => board.verifyFirmware(chosenImage.image), { sleep: sleepMs });
       if (!verdict.ok) throw Error(verdict.reason);
     },
   }, { seconds, reconnect: $("endurance-reconnect").checked,

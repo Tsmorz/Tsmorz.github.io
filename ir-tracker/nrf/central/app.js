@@ -1,6 +1,8 @@
 import {document, window} from './central-context.js';
 import { runEndurance } from "./endurance.js";
 import { healthSummary, diagnostics, downloadDiagnostics, wiringChoices } from "./device-health.js";
+import { crashFileName, crashSummary } from "./crash.js";
+import { appendBoardLog, timingSummary } from "./timing.js";
 import { controllerHealth } from "./controller-health.js";
 import { bindProfileEditor } from "./profile-view.js";
 import { Board, DISPLAY_DECIMATION, ENVELOPE_SECONDS, TRACE_POINTS } from "./board.js";
@@ -27,6 +29,7 @@ import {
   formatReading, ledDisplayColor, levelFraction, loudestIndex, meterFraction, peakOf, peakToDbfs, pickRange, recentPeak,
 } from "./signal.js";
 import { ACCEL_RANGES_G, DATA_SERVICE, GYRO_RANGES_DPS, AUDIO_SERVICE, LOG_SERVICE, TELEMETRY_SERVICE, UNCALIBRATED, encodeTemperatureOffset } from "./wire.js";
+import { awaitConfirmation } from "./dfu.js";
 import { SMP_SERVICE, parseMcubootImage } from "./smp.js";
 import { Dap, Nrf54lm20a, PROBE_FILTER, openProbe } from "./swd.js";
 import { flashOverUsb, readImageFile, signingKeyCheck } from "./usbflash.js";
@@ -48,6 +51,11 @@ const USER_LAMP_MIN_MS = 100;
 
 const boards = new Map(); // by Web Bluetooth device id
 let selected = null;
+// The board log panel's board and lines (syncBoardLog()). Up here with the rest of the page's state:
+// renderBoards() reads it, and a `let` it reached before its declaration threw and stopped the
+// whole module there, leaving Settings dead.
+let boardLog = { board: null, lines: [], partial: "" };
+let boardLogWatching = false; // Watch board log pressed: the selected board streams its log only while it is
 let centralFirmware = null;
 // A live recording: its boards (members, by device id) and where their rows are spooled. See
 // "recording live" below.
@@ -1350,7 +1358,10 @@ function renderBoards() {
 setInterval(renderBoards, 250);
 
 setInterval(() => {
-  for (const board of boards.values()) { board.tick(); if (board.streamsReady) board.refreshHealth().catch(() => {}); }
+  for (const board of boards.values()) {
+    board.tick();
+    if (board.streamsReady) { board.refreshHealth().catch(() => {}); if (board === selected) board.refreshTiming().catch(() => {}); }
+  }
 }, 1000);
 
 function select(board) {
@@ -3087,11 +3098,10 @@ async function updateBoard(board) {
     await sleepMs(3000);
     const fresh = await reconnect(device, key);
     setJob(key, { stage: "verifying", text: "checking…" });
-    let verdict = await fresh.verifyFirmware(image);
-    for (let tries = 0; verdict.pending && tries < 3; tries++) {
-      await sleepMs(2000);
-      verdict = await fresh.verifyFirmware(image);
-    }
+    const verdict = await awaitConfirmation(() => fresh.verifyFirmware(image), {
+      sleep: sleepMs,
+      onWait: (left) => setJob(key, { stage: "verifying", text: `running its self-check (${left} s)…` }),
+    });
     if (!verdict.ok) throw new Error(verdict.reason);
     setJob(key, { active: false, stage: "done", name: fresh.displayName, text: `✓ running v${image.versionText}` });
     setStatus(`${fresh.displayName} updated to v${image.versionText}`);
@@ -3497,9 +3507,96 @@ function renderDeviceHealth() {
   $("device-health").textContent = summary.text;
   $("device-health").dataset.state = summary.state;
   $("export-diagnostics").disabled = !selected;
+  $("storage-mode").disabled = !(selected?.connected && selected.chars?.power);
+  const timing = timingSummary(selected?.connected ? selected.timing : null);
+  $("timing-health").hidden = !timing;
+  $("timing-health").textContent = timing?.text ?? "";
+  $("timing-health").dataset.state = timing?.state ?? "";
+  // Shown even where it doesn't apply, disabled, like Storage mode: the workspace lays Device health
+  // out with every control in view (central-layout.js), no folds.
+  const logged = Boolean(selected?.connected && selected.chars?.boardLog);
+  if (!logged) boardLogWatching = false;
+  $("board-log-watch").disabled = !logged;
+  syncBoardLog();
+  const crash = selected?.connected ? selected.crash : null;
+  $("crash-report").hidden = !crash;
+  $("crash-report").textContent = crashSummary(crash);
+  $("crash-download").disabled = $("crash-clear").disabled = !crash?.present;
   profileEditor?.sync(selected?.hardwareProfile, selected?.key, Boolean(selected?.connected),
     wiringChoices(selected?.health?.role, selected?.hardwareProfile?.wiring));
 }
+// The board log (timing.js): the selected board's own log lines, live, while the panel is open.
+function renderBoardLog() {
+  const pre = $("board-log");
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "");
+  const empty = !boardLog.lines.length && !boardLog.partial;
+  pre.hidden = empty && !boardLog.board;
+  $("board-log-download").disabled = $("board-log-clear").disabled = empty;
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+function syncBoardLog() {
+  const watch = $("board-log-watch");
+  watch.setAttribute("aria-pressed", String(boardLogWatching));
+  watch.textContent = boardLogWatching ? "Stop watching" : "Watch board log";
+  const board = boardLogWatching && selected?.connected && selected.chars?.boardLog ? selected : null;
+  if (boardLog.board && boardLog.board !== board) {
+    boardLog.board.watchBoardLog(null).catch(() => {});
+    boardLog.board = null;
+    renderBoardLog();
+  }
+  if (!board || boardLog.board) return;
+  boardLog = { board, lines: [], partial: "" };
+  renderBoardLog();
+  board.watchBoardLog((text) => {
+    ({ lines: boardLog.lines, partial: boardLog.partial } = appendBoardLog(boardLog.lines, boardLog.partial, text));
+    renderBoardLog();
+  }).catch((error) => {
+    boardLog.board = null;
+    $("board-log").hidden = false;
+    $("board-log").textContent = `${board.displayName}: ${error.message}.`;
+  });
+}
+$("board-log-watch").addEventListener("click", () => {
+  boardLogWatching = !boardLogWatching;
+  syncBoardLog();
+});
+$("board-log-download").addEventListener("click", () => {
+  const text = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "") + "\n";
+  const name = `board-log-${boardLog.board?.boardId ?? selected?.boardId ?? "board"}-${Date.now()}.txt`;
+  download(new File([text], name, { type: "text/plain" })).catch(() => {});
+});
+$("board-log-clear").addEventListener("click", () => {
+  boardLog.lines = [];
+  boardLog.partial = "";
+  renderBoardLog();
+});
+
+$("crash-download").addEventListener("click", async () => {
+  const board = selected;
+  if (!board?.connected) return;
+  $("crash-download").disabled = true;
+  try {
+    const { bytes } = await board.downloadCrash((part) => ($("crash-report").textContent = `Reading the crash report… ${Math.round(part * 100)}%`));
+    if (bytes) await download(new File([bytes], crashFileName(board.boardId), { type: "application/octet-stream" }));
+    renderDeviceHealth();
+  } catch (error) {
+    $("crash-report").textContent = `${board.displayName}: ${error.message}.`;
+  } finally {
+    $("crash-download").disabled = !(selected?.connected && selected.crash?.present);
+  }
+});
+$("storage-mode").addEventListener("click", () => {
+  const board = selected;
+  if (!board?.connected) return;
+  if (!confirm(`Put ${board.displayName} into storage? It switches its own power off completely, using less than sleep, and only USB power wakes it: not USER, motion or a phone.`)) return;
+  board.sleeping = true;
+  board.store().then(() => setStatus(`${board.displayName} is in storage: plug in USB power to wake it`))
+    .catch((error) => { board.sleeping = false; setStatus(`${board.displayName}: ${error.message}`, { bad: true }); });
+});
+$("crash-clear").addEventListener("click", () => {
+  selected?.clearCrash().then(renderDeviceHealth).catch((error) => ($("crash-report").textContent = error.message));
+});
 $("export-diagnostics").addEventListener("click", () => {
   if (!selected) return;
   downloadDiagnostics(diagnostics({ boardId: selected.boardId, health: selected.health, profile: selected.hardwareProfile,
@@ -3549,8 +3646,7 @@ $("endurance-start").addEventListener("click", async () => {
       if (result.alreadyRunning) return "already-running";
       await sleepMs(3000);
       board = await reconnect(device, key); select(board);
-      let verdict = await board.verifyFirmware(chosenImage.image);
-      for (let i = 0; verdict.pending && i < 3; i++) { await sleepMs(2000); verdict = await board.verifyFirmware(chosenImage.image); }
+      const verdict = await awaitConfirmation(() => board.verifyFirmware(chosenImage.image), { sleep: sleepMs });
       if (!verdict.ok) throw Error(verdict.reason);
     },
   }, { seconds, reconnect: $("endurance-reconnect").checked,

@@ -27,7 +27,12 @@ export function decodeControlResult(view) {
 
 export class ControlClient {
   constructor(write, { onResult = () => {}, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-    Object.assign(this, { write, onResult, setTimer, clearTimer });
+    Object.assign(this, { write, onResult });
+    // Called through closures, never as this.setTimer(...): Chrome's setTimeout and clearTimeout
+    // throw "Illegal invocation" when called on any object but the window, so every command and
+    // heartbeat failed in the browser while Node, which doesn't check, passed the tests.
+    this.setTimer = (fn, ms) => setTimer(fn, ms);
+    this.clearTimer = (id) => clearTimer(id);
     this.nextId = 1;
     this.pending = new Map();
     this.closed = false;
