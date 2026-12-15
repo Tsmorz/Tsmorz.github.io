@@ -4,7 +4,7 @@
 // pause meanwhile, as for any audio stream), and Whisper turns the take into text on this computer
 // (speech-worker.js). speech.js has the pure parts.
 import { decodeAdpcm } from "./adpcm.js";
-import { AudioTrack, MAX_TAKE_S, MIN_TAKE_S, takeClock, tidySpeech, whisperInput } from "./speech.js";
+import { AudioTrack, MAX_TAKE_S, MIN_TAKE_S, takeClock, tidySpeech, transcriptDetail, transcriptIntent, whisperInput } from "./speech.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,6 +13,11 @@ let isRecording = () => false;
 let take = null; // { board, track, pieces, rateHz, timer } while the board streams
 let starting = false;
 let working = 0; // takes being turned into text
+let processingBoard = null;
+let onTranscript = () => {};
+let getTranscriptIntent = null;
+const speechSession = globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let transcriptSequence = 0;
 const lines = []; // { text, board, at }, newest first
 
 // ---- the speech model ---------------------------------------------------------------------
@@ -61,7 +66,13 @@ async function startTake(board = getBoard(), { held = false } = {}) {
   if (isRecording()) return say("Stop the recording first: while the board sends audio, its live data pause.", true);
   if (model.failed) Object.assign(model, { worker: (model.worker?.terminate(), null), failed: "", ready: false }); // try again
   speechWorker(); // loads while you speak
-  const fresh = { board, track: new AudioTrack(), pieces: [], rateHz: board.info?.micRateHz ?? 16000, timer: null };
+  let intent = null;
+  if (getTranscriptIntent) {
+    try { intent = transcriptIntent(getTranscriptIntent()); } catch (_) {}
+    intent ||= {mode: "notes", enabled: false};
+  }
+  const fresh = { board, intent, track: new AudioTrack(), pieces: [], rateHz: board.info?.micRateHz ?? 16000, timer: null, stopRequested: false };
+  fresh.started = new Promise((resolve) => { fresh.finishedStarting = resolve; });
   starting = true;
   take = fresh; // before the stream starts: its first chunks can come before the write's reply
   render();
@@ -69,17 +80,26 @@ async function startTake(board = getBoard(), { held = false } = {}) {
     await board.startAudioStream((chunk) => {
       if (take !== fresh) return;
       if (!chunk) return void stopTake(); // the board disconnected: keep what came
+      // Browser microphone graphs discover their actual rate when opened. The
+      // source publishes it before any PCM, including chunks received at start.
+      if (!fresh.track.samples) fresh.rateHz = board.info?.micRateHz ?? 16000;
       const samples = fresh.track.add(chunk);
       if (samples.length) fresh.pieces.push(samples);
       if (fresh.track.samples >= MAX_TAKE_S * fresh.rateHz) stopTake();
     }, (adpcm, state) => decodeAdpcm(adpcm, state));
+    if (!fresh.track.samples) fresh.rateHz = board.info?.micRateHz ?? 16000;
+    if (take !== fresh) { await board.stopAudioStream().catch(() => {}); return; }
+    if (fresh.stopRequested) return;
     fresh.timer = setInterval(render, 250);
-    say(held ? `Speak to ${board.displayName}, then let go of its stick.` : `Speak to ${board.displayName}, then press Stop.`);
+    say(board.sourceKind === "computer" ? "Speak, then press Stop." : held ? `Speak to ${board.displayName}, then let go of its stick.` : `Speak to ${board.displayName}, then press Stop.`);
   } catch (error) {
     if (take === fresh) take = null;
-    say(`${board.displayName} wouldn't send its microphone: ${error.message}.`, true);
+    const message = String(error.message || error).replace(/\.+$/, "");
+    if (board.sourceKind === "computer" && fresh.stopRequested) say("Computer microphone request cancelled.");
+    else say(board.sourceKind === "computer" ? `Could not use the computer microphone: ${message}.` : `${board.displayName} wouldn't send its microphone: ${message}.`, true, board.key);
   } finally {
     starting = false;
+    fresh.finishedStarting();
     render();
   }
 }
@@ -87,41 +107,75 @@ async function startTake(board = getBoard(), { held = false } = {}) {
 async function stopTake() {
   const done = take;
   if (!done) return;
-  take = null;
+  if (starting) { cancelStart(done); await done.started; if (take !== done) return; }
+  if (done.stopping) return done.stopping;
+  done.stopping = Promise.resolve().then(() => finishTake(done));
+  return done.stopping;
+}
+
+function cancelStart(done) {
+  done.stopRequested = true;
+  if (!done.cancelRequested && typeof done.board.cancelAudioStart === "function") {
+    done.cancelRequested = true;
+    try { Promise.resolve(done.board.cancelAudioStart()).catch(() => { done.cancelFailed = true; }); }
+    catch (_) { done.cancelFailed = true; }
+  }
+  render();
+}
+
+function publicSource(board) {
+  return {key: board.key, name: board.displayName, sourceKind: ["computer", "camera"].includes(board.sourceKind) ? board.sourceKind : "controller",
+    transport: board.speechRoute || "bluetooth"};
+}
+
+async function finishTake(done) {
   clearInterval(done.timer);
-  await done.board.stopAudioStream().catch(() => {});
+  // A relayed source may drain its bounded final batch while stopping. Keep
+  // this take attached until that completes, so its last words are retained.
+  let incomplete = done.cancelFailed === true;
+  await done.board.stopAudioStream().catch(() => { incomplete = true; });
+  incomplete ||= done.board.audioIncomplete === true;
+  if (take === done) take = null;
   const seconds = done.track.samples / done.rateHz;
   if (seconds < MIN_TAKE_S) {
     render();
-    return say("That was too short to hear anything. Press Talk and speak, then Stop.", true);
+    return say("That was too short to hear anything. Press Talk and speak, then Stop.", true, done.board.key);
   }
   working++;
+  processingBoard = publicSource(done.board);
   render();
   try {
     const text = tidySpeech(await transcribe(whisperInput(done.pieces, done.rateHz)));
     if (!text) say(`Heard nothing to write down in ${seconds.toFixed(1)} s.`);
     else {
-      lines.unshift({ text, board: done.board.displayName, at: new Date() });
+      const at = new Date();
+      lines.unshift({ text, board: done.board.displayName, at });
+      const detail = transcriptDetail({id: `whisper:${speechSession}:${++transcriptSequence}`, text, board: done.board, at, lostSamples: done.track.lostSamples, incomplete, intent: done.intent});
+      if (detail) {
+        try { onTranscript(detail); } catch (_) { /* Optional workspace integrations cannot invalidate a completed transcript. */ }
+      }
       const lost = done.track.lostSamples / done.rateHz;
       say(lost > 0.2 ? `${lost.toFixed(1)} s of the take was lost on the way, so some words may be missing.` : "");
     }
   } catch (error) {
-    say(`Couldn't turn it into text: ${error.message}.`, true);
+    say(`Couldn't turn it into text: ${error.message}.`, true, done.board.key);
   } finally {
     working--;
+    if (!working) processingBoard = null;
     render();
   }
 }
 
 // ---- the panel ----------------------------------------------------------------------------
-let note = { text: "", bad: false };
-function say(text, bad = false) {
-  note = { text, bad };
+let note = { text: "", bad: false, sourceKey: null };
+function say(text, bad = false, sourceKey = null) {
+  note = { text, bad, sourceKey };
   render();
 }
 
 function status() {
-  if (starting) return { text: "Asking the board for its microphone…", bad: false };
+  if (take?.stopRequested || take?.stopping) return {text: "Finishing the audio take…", bad: false};
+  if (starting) return { text: take?.board.sourceKind === "computer" ? "Waiting for computer microphone access…" : "Asking the board for its microphone…", bad: false };
   if (take) return { text: `Listening through ${take.board.displayName}: ${takeClock(take.track.samples / take.rateHz)} of ${takeClock(MAX_TAKE_S)}.`, bad: false };
   if (working && !model.ready) {
     return { text: model.progress ? `Downloading the speech model, ${Math.round(model.progress)}% (only the first time)…` : "Loading the speech model (only slow the first time)…", bad: false };
@@ -130,7 +184,7 @@ function status() {
   if (note.text) return note;
   const board = getBoard();
   if (board?.connected && !board.canStreamAudio) return { text: `${board.displayName}'s firmware can't stream its microphone: update it.`, bad: true };
-  return { text: "Press Talk, speak to the board, then Stop.", bad: false };
+  return { text: "Press Talk, speak, then Stop.", bad: false };
 }
 
 const timeOf = (date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -160,6 +214,34 @@ export function renderSpeech() {
 }
 const render = renderSpeech;
 
+/** Explicit capture controls for the central voice panel; mounting never calls these. */
+export async function startSpeech(board = getBoard()) {
+  if (take || starting || working) return false;
+  await startTake(board);
+  return Boolean(take && take.board === board);
+}
+
+export async function stopSpeech() {
+  const current = take;
+  if (!current) return;
+  if (starting) { cancelStart(current); await current.started; }
+  if (take === current) await stopTake();
+}
+
+export function speechState() {
+  const current = take?.board ? publicSource(take.board) : processingBoard;
+  const stopping = Boolean(take?.stopRequested || take?.stopping);
+  const phase = stopping ? "stopping" : starting ? "starting" : take ? "listening" : working ? model.ready ? "transcribing" : "loading" : model.failed || note.bad ? "error" : "idle";
+  return {phase, starting, stopping, listening: Boolean(take) && !starting, captureActive: Boolean(take) && !starting, transcribing: working > 0,
+    boardKey: current?.key || null, boardName: current?.name || null,
+    sourceKind: current?.sourceKind || null, transport: current?.transport || null,
+    message: status().text, error: model.failed || (note.bad ? note.text : null),
+    errorBoardKey: model.failed ? null : note.bad ? note.sourceKey : null,
+    seconds: take ? take.track.samples / take.rateHz : 0,
+    model: {loaded: model.ready, loading: Boolean(model.worker) && !model.ready && !model.failed,
+      progress: Number.isFinite(model.progress) ? model.progress : 0}};
+}
+
 /**
  * A board's joystick pressed in (pressed) or let go: push to talk. The take starts on that board
  * and ends on its release; a take already running on another board is left alone.
@@ -183,6 +265,8 @@ export function pushToTalk(board, pressed) {
 
 export function initSpeech(options) {
   ({ getBoard, isRecording } = options);
+  onTranscript = typeof options.onTranscript === "function" ? options.onTranscript : () => {};
+  getTranscriptIntent = typeof options.getTranscriptIntent === "function" ? options.getTranscriptIntent : null;
   $("talk").addEventListener("click", () => (take ? stopTake() : startTake()));
   $("transcript-copy").addEventListener("click", async () => {
     const text = [...lines].reverse().map((line) => `${timeOf(line.at)} ${line.text}`).join("\n");

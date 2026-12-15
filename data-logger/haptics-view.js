@@ -1,4 +1,4 @@
-// The Haptics panel on the main page: plays a TacHammer cue (the Drake cues tuned on the recording
+// The Haptics panel under Settings › Actuators: plays a TacHammer cue (the Drake cues tuned on the recording
 // board, or a test pattern) on the selected board or on every board at once, and stops them.
 // haptics.js has the rules; the board's firmware renders and plays the cue (src/actuators/).
 import { cueLevel, CUE_GROUPS, DEFAULT_CUE, DEFAULT_LEVEL, finishedState, outcomeText, playableBoards, unplayableReason } from "./haptics.js";
@@ -20,7 +20,6 @@ const lastRequest = new WeakMap();
 
 function say(text, bad = false) {
   $("hap-status").textContent = text;
-  $("hap-status").title = text; // the line is cut short to fit the heading: hover for all of it
   $("hap-status").classList.toggle("bad-text", bad);
 }
 

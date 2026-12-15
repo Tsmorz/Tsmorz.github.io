@@ -1,5 +1,7 @@
 import { runEndurance } from "./endurance.js";
 import { healthSummary, diagnostics, downloadDiagnostics, wiringChoices } from "./device-health.js";
+import { crashFileName, crashSummary } from "./crash.js";
+import { appendBoardLog, timingSummary } from "./timing.js";
 import { controllerHealth } from "./controller-health.js";
 import { bindProfileEditor } from "./profile-view.js";
 import { Board, DISPLAY_DECIMATION, ENVELOPE_SECONDS, TRACE_POINTS } from "./board.js";
@@ -26,6 +28,7 @@ import {
   formatReading, ledDisplayColor, levelFraction, loudestIndex, meterFraction, peakOf, peakToDbfs, pickRange, recentPeak,
 } from "./signal.js";
 import { ACCEL_RANGES_G, DATA_SERVICE, GYRO_RANGES_DPS, AUDIO_SERVICE, LOG_SERVICE, TELEMETRY_SERVICE, UNCALIBRATED, encodeTemperatureOffset } from "./wire.js";
+import { awaitConfirmation } from "./dfu.js";
 import { SMP_SERVICE, parseMcubootImage } from "./smp.js";
 import { Dap, Nrf54lm20a, PROBE_FILTER, openProbe } from "./swd.js";
 import { flashOverUsb, readImageFile, signingKeyCheck } from "./usbflash.js";
@@ -47,6 +50,11 @@ const USER_LAMP_MIN_MS = 100;
 
 const boards = new Map(); // by Web Bluetooth device id
 let selected = null;
+// The board log panel's board and lines (syncBoardLog()). Up here with the rest of the page's state:
+// renderBoards() reads it, and a `let` it reached before its declaration threw and stopped the
+// whole module there, leaving Settings dead.
+let boardLog = { board: null, lines: [], partial: "" };
+let boardLogWatching = false; // Watch board log pressed: the selected board streams its log only while it is
 let centralFirmware = null;
 // A live recording: its boards (members, by device id) and where their rows are spooled. See
 // "recording live" below.
@@ -134,24 +142,32 @@ function setSettingsOpen(open) {
   const top = document.querySelector("header").getBoundingClientRect().bottom;
   const offset = window.P4_CENTRAL_WORKSPACE ? document.body.getBoundingClientRect().top : 0;
   drawer.style.top = `${Math.max(0, top - offset)}px`;
+  drawer.style.maxHeight = window.P4_CENTRAL_WORKSPACE ? `${Math.max(0, innerHeight - top)}px` : "";
   drawer.hidden = !open;
   $("settings").setAttribute("aria-expanded", String(open));
 }
 $("settings").addEventListener("click", () => setSettingsOpen($("settings-drawer").hidden));
 $("settings-close").addEventListener("click", () => setSettingsOpen(false));
 window.addEventListener("resize", () => !$("settings-drawer").hidden && setSettingsOpen(true));
-const drawerDialogOpen = () => $("fw-dialog").open || $("panel-dialog").open || $("act-dialog").open || $("joy-dialog").open;
+const drawerDialogOpen = () => ["fw-dialog", "panel-dialog", "cal-dialog", "act-dialog", "joy-dialog"].some((id) => $(id).open) || !!document.querySelector(":popover-open");
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("settings-drawer").hidden && !drawerDialogOpen()) setSettingsOpen(false);
 });
-// A press anywhere else closes it too, except on its own key (which toggles it) and in the
-// dialogs it opens. The press still does whatever it was for, e.g. picks a board.
-document.addEventListener("pointerdown", (event) => {
-  const drawer = $("settings-drawer");
-  if (drawer.hidden || drawerDialogOpen()) return;
-  if (drawer.contains(event.target) || $("settings").contains(event.target)) return;
-  setSettingsOpen(false);
-});
+// The central workspace owns cross-shadow/iframe gestures. Standalone pages
+// require both pointer ends outside so dragging a slider or selecting text
+// beyond the drawer never dismisses it.
+if (!(window.P4_CENTRAL_WORKSPACE && window.P4Dismiss)) {
+  let drawerPress = null;
+  const outsideDrawer = (event) => !$("settings-drawer").contains(event.target) && !$("settings").contains(event.target);
+  document.addEventListener("pointerdown", (event) => {
+    drawerPress = !$("settings-drawer").hidden && !drawerDialogOpen() && event.isPrimary !== false && event.button === 0 && outsideDrawer(event) ? event.pointerId : null;
+  });
+  document.addEventListener("pointerup", (event) => {
+    const pressed = drawerPress; drawerPress = null;
+    if (pressed !== null && pressed === event.pointerId && !$("settings-drawer").hidden && !drawerDialogOpen() && outsideDrawer(event)) setSettingsOpen(false);
+  });
+  document.addEventListener("pointercancel", () => { drawerPress = null; });
+}
 
 // ---- draggable seams ----------------------------------------------------------------------
 // In the laptop layout the seams between panels can be dragged, or moved with the arrow keys once
@@ -1341,7 +1357,10 @@ function renderBoards() {
 setInterval(renderBoards, 250);
 
 setInterval(() => {
-  for (const board of boards.values()) { board.tick(); if (board.streamsReady) board.refreshHealth().catch(() => {}); }
+  for (const board of boards.values()) {
+    board.tick();
+    if (board.streamsReady) { board.refreshHealth().catch(() => {}); if (board === selected) board.refreshTiming().catch(() => {}); }
+  }
 }, 1000);
 
 function select(board) {
@@ -1380,7 +1399,7 @@ function askForPairing(wanted) {
 }
 
 function showTappedBoard() {
-  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Add board";
+  $("connect").textContent = tappedBoard ? `Connect ${tappedBoard}` : "Connect board";
   if (tappedBoard) setStatus(`Opened from board ${tappedBoard}'s tag: press Connect ${tappedBoard}`);
 }
 
@@ -1449,9 +1468,9 @@ async function addBoard() {
       const unpaired = error.name === "SecurityError" || /authenticat|pair|insufficient|unknown reason/i.test(error.message);
       if (!transient || Date.now() + RECONNECT_PAUSE_MS >= deadline) {
         setStatus(saved
-          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Add board again and wait a moment before picking it`
-          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), Add board, and enter the code from its USB console`
-          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then Add board`
+          ? `Couldn't connect to ${device.name}: that was the Mac's saved record of it. Choose Connect board again and wait a moment before picking it`
+          : unpaired ? `Couldn't pair with ${device.name}. If this computer paired with it before its current firmware, forget it in the Bluetooth settings first. Then double-press its USER button (it flashes cyan), choose Connect board, and enter the code from its USB console`
+          : transient ? `Couldn't connect to ${device.name}: ${error.message}. Wake it (USER) or bring it closer, then choose Connect board`
             : `Couldn't connect to ${device.name}: ${error.message}`, { bad: true });
         return;
       }
@@ -1645,7 +1664,7 @@ async function keepConnected(device, name, { asleep = false } = {}) {
       const slow = Date.now() >= slowFrom;
       if (!toldToAdd && Date.now() >= forgottenAt) {
         toldToAdd = true;
-        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then Add board`, { bad: true });
+        setStatus(`${name} has been away too long for Chrome to find it by itself: press USER, then choose Connect board`, { bad: true });
       }
       if (slow && !warned) {
         warned = true;
@@ -2900,17 +2919,19 @@ $("fw-route").addEventListener("change", () => showFirmwareRoute(firmwareRoute()
 // stays open under it (its own handler leaves it alone while a dialog is open). Both ends of the
 // click must be outside, so a text selection dragged out of the dialog doesn't close it.
 function closeOnBackdropClick(dialog) {
+  if (window.P4_CENTRAL_WORKSPACE && window.P4Dismiss) return;
   const outside = (event) => {
     if (event.target !== dialog) return false;
     const box = dialog.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (event) => (pressedOutside = outside(event)));
-  dialog.addEventListener("click", (event) => {
-    if (pressedOutside && outside(event)) dialog.close();
-    pressedOutside = false;
+  let pressedOutside = null;
+  dialog.addEventListener("pointerdown", (event) => (pressedOutside = event.isPrimary !== false && event.button === 0 && outside(event) ? event.pointerId : null));
+  dialog.addEventListener("pointerup", (event) => {
+    const pressed = pressedOutside; pressedOutside = null;
+    if (dialog.open && pressed !== null && pressed === event.pointerId && outside(event)) dialog.close();
   });
+  dialog.addEventListener("pointercancel", () => { pressedOutside = null; });
 }
 
 async function takeImageFile(file) {
@@ -3076,11 +3097,10 @@ async function updateBoard(board) {
     await sleepMs(3000);
     const fresh = await reconnect(device, key);
     setJob(key, { stage: "verifying", text: "checking…" });
-    let verdict = await fresh.verifyFirmware(image);
-    for (let tries = 0; verdict.pending && tries < 3; tries++) {
-      await sleepMs(2000);
-      verdict = await fresh.verifyFirmware(image);
-    }
+    const verdict = await awaitConfirmation(() => fresh.verifyFirmware(image), {
+      sleep: sleepMs,
+      onWait: (left) => setJob(key, { stage: "verifying", text: `running its self-check (${left} s)…` }),
+    });
     if (!verdict.ok) throw new Error(verdict.reason);
     setJob(key, { active: false, stage: "done", name: fresh.displayName, text: `✓ running v${image.versionText}` });
     setStatus(`${fresh.displayName} updated to v${image.versionText}`);
@@ -3336,14 +3356,14 @@ $("latency-copy").addEventListener("click", async () => {
 // (replay-view.js). Boards stay connected and recordings carry on underneath.
 initReplay({ getColors: () => colors });
 initCalibrate({ getBoard: () => selected, drawPose, drawBoardPicture, setStatus });
-initSpeech({ getBoard: () => selected, isRecording: () => recorder.active,
+initSpeech({ getBoard: () => selected, isRecording: () => recorder.active || !!window.P4AudioSources?.locked,
   getTranscriptIntent: window.P4_CENTRAL_WORKSPACE ? () => window.P4VoiceWorkspace?.transcriptIntent?.() : undefined,
   onTranscript: window.P4_CENTRAL_WORKSPACE ? (detail) => window.dispatchEvent(new CustomEvent("p4-transcript", {detail})) : undefined });
 initActuators({ getBoard: () => selected });
 initHaptics({ getBoard: () => selected, getBoards: () => boards.values() });
 initJoystick({ getBoard: () => selected });
 initIrLeds({ getBoard: () => selected, setStatus });
-initWhatsNew({ getBoards: () => [...boards.values()] });
+initWhatsNew({ getBoards: () => [...boards.values()], central: !!window.P4_CENTRAL_WORKSPACE });
 function showReplay(show) {
   if (show) $("panel-dialog").close(); // a session dropped on the page opens Replay from over it
   $("replay").hidden = !show;
@@ -3436,6 +3456,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
       const source = this.speechDevices().find((device) => device.key === key);
       return source?.available ? await startSpeech(boards.get(key)) : false;
     },
+    audioSource(key) { return this.speechDevices().some((device) => device.key === key && device.available) ? boards.get(key) || null : null; },
     async startRelayedSpeech(source) {
       if (recorder.active || usbFlashing || flashBusy.upload || !source?.key?.startsWith("camera:") || !source.connected || !source.canStreamAudio ||
           typeof source.startAudioStream !== "function" || typeof source.stopAudioStream !== "function") return false;
@@ -3465,6 +3486,7 @@ if (window.P4_CENTRAL_WORKSPACE) {
 
 
 profileEditor = bindProfileEditor($("hardware-profile"), {
+  expanded: !!window.P4_CENTRAL_WORKSPACE,
   save: async (profile, key) => {
     const board = boards.get(key);
     if (!board?.connected || board !== selected) throw Error("The selected board changed; reopen its profile");
@@ -3484,9 +3506,96 @@ function renderDeviceHealth() {
   $("device-health").textContent = summary.text;
   $("device-health").dataset.state = summary.state;
   $("export-diagnostics").disabled = !selected;
+  $("storage-mode").disabled = !(selected?.connected && selected.chars?.power);
+  const timing = timingSummary(selected?.connected ? selected.timing : null);
+  $("timing-health").hidden = !timing;
+  $("timing-health").textContent = timing?.text ?? "";
+  $("timing-health").dataset.state = timing?.state ?? "";
+  // Shown even where it doesn't apply, disabled, like Storage mode: the workspace lays Device health
+  // out with every control in view (central-layout.js), no folds.
+  const logged = Boolean(selected?.connected && selected.chars?.boardLog);
+  if (!logged) boardLogWatching = false;
+  $("board-log-watch").disabled = !logged;
+  syncBoardLog();
+  const crash = selected?.connected ? selected.crash : null;
+  $("crash-report").hidden = !crash;
+  $("crash-report").textContent = crashSummary(crash);
+  $("crash-download").disabled = $("crash-clear").disabled = !crash?.present;
   profileEditor?.sync(selected?.hardwareProfile, selected?.key, Boolean(selected?.connected),
     wiringChoices(selected?.health?.role, selected?.hardwareProfile?.wiring));
 }
+// The board log (timing.js): the selected board's own log lines, live, while the panel is open.
+function renderBoardLog() {
+  const pre = $("board-log");
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "");
+  const empty = !boardLog.lines.length && !boardLog.partial;
+  pre.hidden = empty && !boardLog.board;
+  $("board-log-download").disabled = $("board-log-clear").disabled = empty;
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+function syncBoardLog() {
+  const watch = $("board-log-watch");
+  watch.setAttribute("aria-pressed", String(boardLogWatching));
+  watch.textContent = boardLogWatching ? "Stop watching" : "Watch board log";
+  const board = boardLogWatching && selected?.connected && selected.chars?.boardLog ? selected : null;
+  if (boardLog.board && boardLog.board !== board) {
+    boardLog.board.watchBoardLog(null).catch(() => {});
+    boardLog.board = null;
+    renderBoardLog();
+  }
+  if (!board || boardLog.board) return;
+  boardLog = { board, lines: [], partial: "" };
+  renderBoardLog();
+  board.watchBoardLog((text) => {
+    ({ lines: boardLog.lines, partial: boardLog.partial } = appendBoardLog(boardLog.lines, boardLog.partial, text));
+    renderBoardLog();
+  }).catch((error) => {
+    boardLog.board = null;
+    $("board-log").hidden = false;
+    $("board-log").textContent = `${board.displayName}: ${error.message}.`;
+  });
+}
+$("board-log-watch").addEventListener("click", () => {
+  boardLogWatching = !boardLogWatching;
+  syncBoardLog();
+});
+$("board-log-download").addEventListener("click", () => {
+  const text = boardLog.lines.join("\n") + (boardLog.partial ? `\n${boardLog.partial}` : "") + "\n";
+  const name = `board-log-${boardLog.board?.boardId ?? selected?.boardId ?? "board"}-${Date.now()}.txt`;
+  download(new File([text], name, { type: "text/plain" })).catch(() => {});
+});
+$("board-log-clear").addEventListener("click", () => {
+  boardLog.lines = [];
+  boardLog.partial = "";
+  renderBoardLog();
+});
+
+$("crash-download").addEventListener("click", async () => {
+  const board = selected;
+  if (!board?.connected) return;
+  $("crash-download").disabled = true;
+  try {
+    const { bytes } = await board.downloadCrash((part) => ($("crash-report").textContent = `Reading the crash report… ${Math.round(part * 100)}%`));
+    if (bytes) await download(new File([bytes], crashFileName(board.boardId), { type: "application/octet-stream" }));
+    renderDeviceHealth();
+  } catch (error) {
+    $("crash-report").textContent = `${board.displayName}: ${error.message}.`;
+  } finally {
+    $("crash-download").disabled = !(selected?.connected && selected.crash?.present);
+  }
+});
+$("storage-mode").addEventListener("click", () => {
+  const board = selected;
+  if (!board?.connected) return;
+  if (!confirm(`Put ${board.displayName} into storage? It switches its own power off completely, using less than sleep, and only USB power wakes it: not USER, motion or a phone.`)) return;
+  board.sleeping = true;
+  board.store().then(() => setStatus(`${board.displayName} is in storage: plug in USB power to wake it`))
+    .catch((error) => { board.sleeping = false; setStatus(`${board.displayName}: ${error.message}`, { bad: true }); });
+});
+$("crash-clear").addEventListener("click", () => {
+  selected?.clearCrash().then(renderDeviceHealth).catch((error) => ($("crash-report").textContent = error.message));
+});
 $("export-diagnostics").addEventListener("click", () => {
   if (!selected) return;
   downloadDiagnostics(diagnostics({ boardId: selected.boardId, health: selected.health, profile: selected.hardwareProfile,
@@ -3536,8 +3645,7 @@ $("endurance-start").addEventListener("click", async () => {
       if (result.alreadyRunning) return "already-running";
       await sleepMs(3000);
       board = await reconnect(device, key); select(board);
-      let verdict = await board.verifyFirmware(chosenImage.image);
-      for (let i = 0; verdict.pending && i < 3; i++) { await sleepMs(2000); verdict = await board.verifyFirmware(chosenImage.image); }
+      const verdict = await awaitConfirmation(() => board.verifyFirmware(chosenImage.image), { sleep: sleepMs });
       if (!verdict.ok) throw Error(verdict.reason);
     },
   }, { seconds, reconnect: $("endurance-reconnect").checked,

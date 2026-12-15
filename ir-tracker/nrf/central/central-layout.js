@@ -16,6 +16,16 @@ export function selectCentralView(panels, views, name) {
   return found[0];
 }
 
+export function expandHealthDisclosure(document, disclosure, className) {
+  if (!disclosure) return null;
+  const summary = disclosure.querySelector(":scope > summary"), panel = document.createElement("div");
+  panel.className = className;
+  const heading = document.createElement("h3"); heading.textContent = summary?.textContent || "";
+  panel.append(heading, ...[...disclosure.childNodes].filter((node) => node !== summary));
+  disclosure.replaceWith(panel);
+  return panel;
+}
+
 export function initCentralLayout(document, window) {
   if (!window?.P4_CENTRAL_WORKSPACE) return null;
   const root = document.documentElement, body = document.body;
@@ -24,6 +34,7 @@ export function initCentralLayout(document, window) {
   const health = document.querySelector(".device-health-panel"), top = document.querySelector(".top-row");
   if (!main || !header || !drawer || !record || !health || !top) return null;
   root.setAttribute("data-central-workspace", "");
+  expandHealthDisclosure(document, document.getElementById("endurance-start")?.closest("details"), "central-endurance");
   const recordSlot = document.createComment("central recording control"), healthSlot = document.createComment("central device health");
   record.before(recordSlot); health.before(healthSlot);
   const healthSection = document.createElement("section"); healthSection.className = "central-health-section";
@@ -52,19 +63,8 @@ export function initCentralLayout(document, window) {
   main.before(navigation);
   const firmwareSettings = document.getElementById("fw-open")?.closest("section");
   if (firmwareSettings) firmwareSettings.hidden = true;
-  const settings = [...drawer.querySelectorAll(":scope > section")].filter((section) => section !== firmwareSettings);
-  const settingsChoice = document.createElement("label"); settingsChoice.className = "central-settings-choice";
-  settingsChoice.textContent = "Settings section";
-  const select = document.createElement("select"); select.id = "centralNrfSettingsSection";
-  select.setAttribute("aria-label", "Settings section");
-  settings.forEach((section, index) => {
-    const title = section.querySelector("h2")?.firstChild?.textContent?.trim() || `Section ${index + 1}`;
-    const option = document.createElement("option"); option.value = String(index); option.textContent = title; select.append(option);
-  });
-  settingsChoice.append(select); drawer.querySelector(".drawer-head").after(settingsChoice);
   let active = false, selected = "boards";
   const query = window.matchMedia("(min-width: 1000px) and (min-height: 420px)");
-  function chooseSettings() { settings.forEach((section, index) => { section.hidden = active && index !== Number(select.value || 0); }); }
   function show(name) {
     selected = CENTRAL_VIEWS.some(([id]) => id === name) ? name : "boards";
     if (!active) return;
@@ -77,7 +77,7 @@ export function initCentralLayout(document, window) {
   function apply() {
     active = query.matches; root.toggleAttribute("data-central-nrf", active);
     body.classList.toggle("central-nrf", active);
-    navigation.hidden = !active; settingsChoice.hidden = !active; healthSection.hidden = !active;
+    navigation.hidden = !active; healthSection.hidden = !active;
     if (active) {
       healthSection.append(health); header.prepend(navigation); header.insertBefore(record, document.getElementById("connect"));
       show(selected);
@@ -86,12 +86,10 @@ export function initCentralLayout(document, window) {
       for (const [selector, panel] of panels) panel.hidden = selector === ".central-health-section";
       delete root.dataset.centralNrfView;
     }
-    chooseSettings();
   }
-  select.addEventListener("change", chooseSettings);
   const replay = document.getElementById("replay");
   const observer = new window.MutationObserver(() => { navigation.hidden = !active || !replay.hidden; });
   observer.observe(replay, {attributes: true, attributeFilter: ["hidden"]});
   query.addEventListener("change", apply); apply();
-  return {show, apply, chooseSettings};
+  return {show, apply};
 }

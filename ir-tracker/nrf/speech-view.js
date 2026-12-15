@@ -124,7 +124,7 @@ function cancelStart(done) {
 }
 
 function publicSource(board) {
-  return {key: board.key, name: board.displayName, sourceKind: board.sourceKind === "computer" ? "computer" : "controller",
+  return {key: board.key, name: board.displayName, sourceKind: ["computer", "camera"].includes(board.sourceKind) ? board.sourceKind : "controller",
     transport: board.speechRoute || "bluetooth"};
 }
 

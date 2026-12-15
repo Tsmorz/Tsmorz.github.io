@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#f4f2ec">
 <title>nRF Data Logger</title>
 <link rel="icon" href="xiao.svg" type="image/svg+xml">
+<link rel="stylesheet" href="central-layout.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -96,11 +97,11 @@
      wrapper only becomes a row of its own on laptop screens (below). */
   .top-row { display: contents; }
   .boards-section, .recording-section { grid-column: 1 / -1; }
-  /* Haptics sits at the foot of Recording, under whatever the recording lists. */
-  .haptics { margin-top: auto; padding-top: 12px; }
+  /* Haptics sits under Test… in Settings › Actuators. */
+  .haptics { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
   .haptics .plot-head { justify-content: flex-start; flex-wrap: nowrap; align-items: center; gap: 6px; }
   .hap-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hap-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hap-status { min-height: 1.5em; } /* a line of its own, there before it says anything */
   .hap-status.bad-text { color: var(--bad); }
   .hap-level { display: inline-flex; align-items: center; gap: 6px; }
   .hap-level input { width: 84px; }
@@ -174,7 +175,7 @@
   button.info:hover:not(:disabled), button.info.open { background: none; color: var(--signal-ink); }
   button.info:active:not(:disabled) { transform: none; box-shadow: none; }
   .info-pop { position: fixed; inset: auto; margin: 0; width: min(340px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--line-strong);
-              border-radius: 3px; background: var(--panel); color: var(--text-2); font-size: 12.5px; line-height: 1.5; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); cursor: auto; }
+              border-radius: 3px; background: var(--panel); color: var(--text-2); font-size: 12.5px; line-height: 1.5; box-shadow: none; cursor: auto; }
   .info-pop:not(.placed) { visibility: hidden; }
   .info-pop p { margin: 0; }
   .info-pop p + p { margin-top: 8px; }
@@ -300,7 +301,7 @@
   .plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: pan-y; }
   .x-axis { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
   .tooltip { position: absolute; top: 6px; z-index: 1; pointer-events: none; padding: 6px 9px; border-radius: 2px; font: 11.5px/1.5 var(--mono); white-space: nowrap;
-             background: var(--screen-raised); color: var(--screen-text); border: 1px solid var(--screen-edge); box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
+             background: var(--screen-raised); color: var(--screen-text); border: 1px solid var(--screen-edge); box-shadow: none; }
   .tooltip[hidden] { display: none; }
   .tooltip .when, .tooltip .name { color: var(--screen-muted); }
   .tooltip .val { font-weight: 500; font-variant-numeric: tabular-nums; display: inline-block; min-width: 48px; text-align: right; margin-right: 6px; }
@@ -378,7 +379,7 @@
      header (app.js sets top), numbered on from the page's. */
   .drawer { position: fixed; z-index: 3; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); overflow-y: auto;
             display: flex; flex-direction: column; gap: 1px; background: var(--line-strong); counter-reset: module 5;
-            box-shadow: -1px 0 0 var(--line-strong), -14px 0 36px rgba(0, 0, 0, .2); }
+            border-left: 1px solid var(--line-strong); box-shadow: none; }
   .drawer section { box-shadow: none; flex: none; }
   .drawer section:last-child { flex: 1 0 auto; }
   .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; background: var(--inset);
@@ -389,9 +390,9 @@
 
   /* Firmware update dialog. */
   dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 3px;
-           background: var(--panel); color: var(--text); box-shadow: 0 24px 64px rgba(0, 0, 0, .35); }
+           background: var(--panel); color: var(--text); box-shadow: none; }
   dialog, dialog:focus-visible { outline: 2px solid var(--panel-outline); outline-offset: -1px; }
-  dialog::backdrop { background: rgba(15, 14, 12, .45); }
+  dialog::backdrop { background: rgba(0, 0, 0, .18); backdrop-filter: none; }
   .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line-strong); }
   .dialog-head h2 { margin: 0; }
   .dialog-body { padding: 16px; }
@@ -402,6 +403,8 @@
   .drop:has(input:focus-visible) { outline: 2px solid var(--signal); outline-offset: 2px; }
   /* Invisible but still reachable from the keyboard. */
   .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop[aria-disabled="true"] { opacity: .55; cursor: progress; border-color: var(--line-strong); background: var(--screen); }
+  .drop input:disabled { cursor: progress; }
   #fw-image { margin: 10px 0 0; overflow-wrap: anywhere; }
   .fw-targets { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px dashed var(--line-strong); }
   .fw-targets li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 0; border-bottom: 1px dashed var(--line-strong); }
@@ -428,6 +431,12 @@
   .act-card { border: 1px solid var(--line-strong); border-radius: 3px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .act-card h3 { margin: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; display: flex; gap: 8px; align-items: baseline; }
   .act-card h3 .hint { text-transform: none; letter-spacing: 0; }
+  .act-card h4 { margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); display: flex; gap: 8px; align-items: baseline; }
+  .act-card h4 .hint { text-transform: none; letter-spacing: 0; }
+  /* Each column stacks its cards: the TacHammer over the trigger servo, the inputs over contact. */
+  .act-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .act-stack > .act-card:last-child { flex: 1; }
+  .act-grid { align-items: stretch; }
   .act-card .row { align-items: center; flex-wrap: wrap; }
   .act-card p { margin: 0; }
   .act-card label { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
@@ -448,6 +457,7 @@
   #joy-dialog { width: min(760px, calc(100vw - 32px)); }
   .joy-deck { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .joy-plot { height: 240px; }
+  .spring-plot { height: 180px; }
   .joy-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .joy-side p { margin: 0; }
   .joy-side label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -462,19 +472,20 @@
   .cal-kicker { color: var(--text-2); }
   .cal-say { min-height: 1.2em; margin-top: -4px !important; font: 750 20px/1.2 var(--sans); font-stretch: 95%; }
   .cal-detail { min-height: 2.6em; color: var(--text-2); font-size: 12.5px; }
-  .cal-faces { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .cal-faces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .cal-face { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 5px; padding: 3px 5px 5px; }
-  .cal-face canvas { grid-column: 1 / -1; width: 100%; aspect-ratio: 1; display: block; background: var(--screen); border-radius: 2px; }
+  .cal-face canvas { grid-column: 1 / -1; width: 100%; aspect-ratio: 4 / 3; display: block; background: var(--screen); border-radius: 2px; }
   .cal-face .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--lamp-off); box-shadow: 0 0 0 1px var(--line-strong); }
   .cal-face .name { font: 500 11.5px var(--mono); text-align: left; }
   .cal-face.current { outline: 2px solid var(--signal); outline-offset: -1px; }
   .cal-face.current .lamp { background: var(--signal); }
   .cal-face.done .lamp { background: var(--good); }
+  .cal-face.partly .lamp { background: transparent; box-shadow: inset 0 0 0 2px var(--good); }
+  .cal-face .sure { grid-column: 1 / -1; font: 500 10.5px var(--mono); color: var(--text-2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cal-reading { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 12.5px; }
   @media (max-width: 720px) {
     .cal-deck { grid-template-columns: minmax(0, 1fr); }
     .plot.pose.cal-pose { min-height: 280px; }
-    .cal-faces { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
                                            font: 650 10.5px var(--sans); font-stretch: 80%; letter-spacing: .09em; text-transform: uppercase; color: var(--text-2); }
                         box-shadow: none; background: linear-gradient(90deg, var(--pressed-bg) var(--filled, 0%), transparent var(--filled, 0%)); }
@@ -569,6 +580,8 @@
   }
   .device-health-panel { font-size: 12px; overflow-wrap: anywhere; }
   .device-health-panel [data-state="attention"] { color: var(--bad); }
+  .board-log { font: 11px/1.4 var(--mono); max-height: 240px; overflow: auto; margin: 6px 0; padding: 6px 8px;
+               background: var(--inset); border: 1px solid var(--line-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
   .device-health-panel fieldset { display: flex; flex-wrap: wrap; gap: 8px 16px; min-width: 0; margin-top: 8px; }
   .device-health-panel fieldset > p, .device-health-panel fieldset > div { flex-basis: 100%; }
   .device-health-panel input[type="number"] { width: 8ch; max-width: 100%; }
@@ -590,7 +603,7 @@
     <span class="tt-opt tt-light" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5.4"/><path d="M12 2.5v1.5M12 21.5V20M2.5 12H4M21.5 12H20M5.3 5.3l1.1 1.1M18.7 5.3l-1.1 1.1M5.3 18.7l1.1-1.1M18.7 18.7l-1.1-1.1"/></svg></span>
     <span class="tt-opt tt-dark" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(1.3 -1.3)" d="M5.6 5.6A9 9 0 0 0 18.4 18.4A12 12 0 0 1 5.6 5.6Z"/></svg></span>
   </button>
-  <button class="primary" id="connect">Add board</button>
+  <button class="primary" id="connect">Connect board</button>
 </header>
 <!-- Outside main: a popover inside a hidden panel (Replay hides the live ones) wouldn't show. -->
 <div class="info-pop" id="whats-new" popover>
@@ -613,6 +626,15 @@
     <div class="device-health-panel">
       <p id="device-health" role="status">No board selected.</p>
       <button id="export-diagnostics" type="button">Export diagnostics</button>
+      <p class="hint" id="crash-report" hidden></p>
+      <button id="storage-mode" type="button" disabled title="Switch the board's power off completely until USB power returns">Storage mode…</button>
+      <div class="row" id="crash-actions"><button id="crash-download" type="button" disabled>Download crash report</button><button id="crash-clear" type="button" disabled>Clear it</button></div>
+      <p class="hint" id="timing-health" hidden></p>
+      <div id="board-log-panel">
+        <div class="row"><button id="board-log-watch" type="button" aria-pressed="false" disabled>Watch board log</button><button id="board-log-download" type="button" disabled>Download log</button><button id="board-log-clear" type="button" disabled>Clear</button></div>
+        <p class="hint">The selected board's own log, live while watched. Pairing codes never leave the board this way.</p>
+        <pre id="board-log" class="board-log" hidden></pre>
+      </div>
       <div id="hardware-profile"></div>
       <details><summary>Endurance test</summary>
         <p>Tests only the selected board with finite 10% clicks. Keep the wired controller clear. A reconnect may need a USER press.</p>
@@ -659,21 +681,6 @@
       <span class="bad-text" id="rec-recover-text"></span>
     </div>
     <ul id="rec-boards"></ul>
-    <!-- Haptics: excite the boards while they record (haptics-view.js). -->
-    <div class="haptics">
-      <div class="plot-head"><span class="hap-title">Haptics <span class="muted" id="hap-board">TacHammer</span></span><button type="button" class="info" popovertarget="haptics-info" aria-label="About the haptics"></button><span class="muted hap-status" id="hap-status" role="status" aria-live="polite"></span><button id="hap-stop" class="h2-key" type="button" disabled title="Stop every board's actuators">Stop</button></div>
-      <div class="row">
-        <select id="hap-cue" aria-label="Cue to play"></select>
-        <label class="hap-level">Level <input type="range" id="hap-level" min="1" max="70" value="70" aria-label="Haptic level"><output class="readout" id="hap-level-out"></output></label>
-        <button id="hap-play" type="button" disabled>Play</button>
-        <button id="hap-play-all" type="button" hidden>Play on all</button>
-      </div>
-    </div>
-    <div class="info-pop" id="haptics-info" popover>
-      <p>Plays a cue on the selected board's TacHammer (a Drake LF through a MAX98357A amp), or on every board at once. The three Drake cues are the friction, impact and deep rumble tuned on the recording board, held to 70% as they were there. The patterns are the Actuators dialog's test waveforms. Stop stops every board's actuators.</p>
-      <p>A board with the amp on its header (SD_MODE on D1, powered from USB, no joystick) needs <b>Wiring</b> set to <b>Header amp</b> in its hardware profile, under the board list. A board's own drive ceiling caps every cue too.</p>
-      <p>Cues themselves aren't recorded: the IMU and microphone record what the board felt and heard.</p>
-    </div>
     <div class="info-pop" id="recording-info" popover>
       <p>With several boards, choose a clock source first (Settings › Clock sync): the others record their time against it about once a second, and <code>task align</code> lines them up on it afterwards.</p>
       <p id="flash-hint" hidden>Boards' flash: each board records on its own (LED dim red) and keeps going if you disconnect or carry it off. Upload runs at ~12 KB/s per board, all boards at once, and reads only what was recorded since this browser's last upload: a full 8 MB takes about 11 minutes.</p>
@@ -825,19 +832,35 @@
   <section>
     <h2>IMU calibration <span class="muted">saved on the board</span><button type="button" class="info" popovertarget="imu-cal-info" aria-label="About calibrating the IMU"></button></h2>
     <div class="row">
-      <button id="imu-cal-open" type="button" disabled title="Six still faces for the accelerometer, then ten turns about each axis for the gyroscope">Calibrate…</button>
+      <button id="imu-cal-open" type="button" disabled title="Still positions, any way up, for the accelerometer, then runs of ten turns on the table for the gyroscope">Calibrate…</button>
       <button id="imu-cal-clear" type="button" disabled>Clear</button>
     </div>
     <p class="hint" id="imu-cal-status">Connect a board to calibrate it.</p>
-    <div class="info-pop" id="imu-cal-info" popover><p>Each board's accelerometer reads a few tens of mg off and its gyroscope a percent or so, which tilts the orientation by up to 2° and stretches every turn. Calibrating measures this board's offsets and gains, about ten minutes in all, and the board corrects every sample before VQF, these plots and a gateway see it.</p><p>Recordings keep the raw counts, so <code>imu.csv</code> stays as the sensor read it; its quaternions are the corrected ones, and <code>session.json</code> lists the calibration with each board.</p><p>Gains differ a little between ranges: calibrate at the ranges you record with.</p></div>
+    <div class="info-pop" id="imu-cal-info" popover><p>Each board's accelerometer reads a few tens of mg off and its gyroscope a percent or so, which tilts the orientation by up to 2° and stretches every turn, and each axis senses about 1% of the others. Calibrating measures this board's offsets, gains and cross-axis terms, about fifteen minutes in all, and the board corrects every sample before VQF, these plots and a gateway see it.</p><p>Recordings keep the raw counts, so <code>imu.csv</code> stays as the sensor read it; its quaternions are the corrected ones, and <code>session.json</code> lists the calibration with each board.</p><p>Gains differ a little between ranges: calibrate at the ranges you record with.</p></div>
   </section>
   <section>
     <h2>Actuators <span class="muted">test by hand</span><button type="button" class="info" popovertarget="act-info" aria-label="About the actuators"></button></h2>
     <div class="row">
-      <button id="act-open" type="button" disabled title="Play the TacHammer and the servo, and watch the joystick and buttons">Test…</button>
+      <button id="act-open" type="button" disabled title="Play the TacHammer and the trigger servo, and watch the joystick and buttons">Test…</button>
     </div>
     <p class="hint" id="act-summary">Connect a board to test its actuators.</p>
-    <div class="info-pop" id="act-info" popover><p>A controller board drives a TacHammer through an I2S amp and a feedback servo, and reads a joystick and four buttons. Test plays each one's library of waveforms by hand and shows what comes back.</p><p>The board finds out at start-up which parts answer. A bare board still lists what its firmware can drive, and the parts' readouts stay empty.</p></div>
+    <!-- Haptics: cues on one board or all, while they record too (haptics-view.js). -->
+    <div class="haptics">
+      <div class="plot-head"><span class="hap-title">Haptics <span class="muted" id="hap-board">TacHammer</span></span><button type="button" class="info" popovertarget="haptics-info" aria-label="About the haptics"></button><button id="hap-stop" class="h2-key" type="button" disabled title="Stop every board's actuators">Stop</button></div>
+      <div class="row">
+        <select id="hap-cue" aria-label="Cue to play"></select>
+        <label class="hap-level">Level <input type="range" id="hap-level" min="1" max="70" value="70" aria-label="Haptic level"><output class="readout" id="hap-level-out"></output></label>
+        <button id="hap-play" type="button" disabled>Play</button>
+        <button id="hap-play-all" type="button" hidden>Play on all</button>
+      </div>
+      <p class="hint hap-status" id="hap-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="info-pop" id="haptics-info" popover>
+      <p>Plays a cue on the selected board's TacHammer (a Drake LF through a MAX98357A amp), or on every board at once. The three Drake cues are the friction, impact and deep rumble tuned on the recording board, held to 70% as they were there. The patterns are the ones Test… plays. Settings stays open beside the page, so a cue can be played while recording. Stop stops every board's actuators.</p>
+      <p>A board with the amp on its header (SD_MODE on D1, powered from USB, no joystick) needs <b>Wiring</b> set to <b>Header amp</b> in its hardware profile, under the board list. A board's own drive ceiling caps every cue too.</p>
+      <p>Cues themselves aren't recorded: the IMU and microphone record what the board felt and heard.</p>
+    </div>
+    <div class="info-pop" id="act-info" popover><p>A controller board drives a TacHammer through an I2S amp and an XL330-M077 trigger servo, and reads a joystick and four buttons. Test plays each one's library of waveforms by hand and shows what comes back.</p><p>The board finds out at start-up which parts answer. A bare board still lists what its firmware can drive, and the parts' readouts stay empty.</p></div>
   </section>
   <section>
     <h2>Tracking LEDs <span class="muted">saved on the board</span><button type="button" class="info" popovertarget="ir-info" aria-label="About the tracking LEDs"></button></h2>
@@ -926,6 +949,7 @@
       <label><input type="radio" name="fw-route" value="usb">USB cable</label>
     </div>
     <div id="fw-bluetooth">
+    <button id="central-fw-connect" type="button" hidden>Connect controller</button>
     <label class="drop" id="fw-drop">
       <input type="file" id="fw-file" accept=".bin" aria-label="Firmware image">
       <b>Drop zephyr.signed.bin here</b>
@@ -969,24 +993,24 @@
     <button type="button" id="cal-close" aria-label="Close">✕</button></div>
   <div class="dialog-body">
     <div class="info-pop" id="cal-help" popover>
-      <p>Accelerometer: at rest it should read exactly 1 g whichever way up it is. Six faces, each still for 2 s, give its offset and gain on every axis. They needn't be square: anything within 25° counts, and the fit doesn't assume square.</p>
-      <p>Gyroscope: ten whole turns are 3600°, whatever speed you turn at. What the gyroscope adds up to over them, against that, is its gain. The board must stop exactly where it started, so line it up with a mark or an edge first, and turn about the axis being tested, which keeping it on a flat table does.</p>
+      <p>Accelerometer: at rest it should read exactly 1 g whichever way up it is. Every position it's held still in for 2 s, any way up and 20° or more from the others, counts: it needn't rest on a side, and the six sides aren't needed. One fit of them all gives each axis's offset and gain, and its cross-axis terms: how much each axis also senses of the others (about 1% in these sensors, which tilts a reading between two axes by up to half a degree). It says how sure each is. The cross-axis terms need positions between the axes, on an edge or a corner. The arrow shows the way up that would help most; any other new position helps too, and <b>Another way</b> suggests a different one.</p><p>Each axis is done when its offset is known to ±2 mg, and its gain and cross-axis terms to ±0.2%. If some ways up can't be reached, it can be saved from ±5 mg and ±1%: tipping it as far past sideways as it goes still helps that axis.</p>
+      <p>Gyroscope: ten whole turns are 3600°, whatever speed you turn at. What the gyroscope adds up to over them, against that, is its gain. The board must stop exactly where it started, so line it up with a mark or an edge first, and keep it resting on a flat table as it turns. It can rest any way: a run turns about whichever way is up. Flat, or on an edge, measures that axis's gain; propped up between two axes, how they cross. Six runs as the arrow shows measure everything: three on edges and three between them, or, if it can't stand on an edge, propped up toward each side instead (turn what it rests on with it).</p>
       <p>The turns are timed by the board's own clock, so the result doesn't depend on its sample rate, and the gyroscope's offset is measured before and after, so it doesn't depend on that either.</p>
-      <p>Save after the accelerometer, and after one, two or all three gyroscope axes. A board keeps what it was given until it's calibrated again or cleared.</p>
+      <p>Save after the accelerometer, and once any of the gyroscope is measured: the rest stays as the board has it. Firmware from before 6 December 2026 keeps no cross-axis terms; it still saves the rest, measured as well as with them. Click an axis to aim the arrow at it alone. A board keeps what it was given until it's calibrated again or cleared.</p>
     </div>
     <div class="segmented" role="radiogroup" aria-label="What to calibrate">
       <label><input type="radio" name="cal-mode" value="accel" checked>1 · Accelerometer</label>
       <label><input type="radio" name="cal-mode" value="gyro">2 · Gyroscope</label>
     </div>
     <div class="cal-deck">
-      <div class="plot pose cal-pose"><canvas id="cal-pose" aria-label="The board as it is now: an arrow out of the side to stand up, a curved arrow to the UP mark, and the pose to reach drawn dashed"></canvas></div>
+      <div class="plot pose cal-pose"><canvas id="cal-pose" aria-label="The board as it is now: an arrow out of the side to put up next, a curved arrow to the UP mark, and the pose to reach drawn dashed"></canvas></div>
       <div class="cal-side">
         <p class="cal-step" id="cal-step"></p>
         <p class="cal-say" id="cal-say" role="status" aria-live="polite"></p>
         <p class="cal-detail" id="cal-detail"></p>
         <div class="bar" id="cal-bar" role="progressbar" aria-label="Hold or turns done" aria-valuemin="0" aria-valuemax="100"><i></i></div>
         <div id="cal-accel-help">
-          <div class="cal-faces" id="cal-faces" role="group" aria-label="The six faces: click one to do it next, or a finished one to redo it"></div>
+          <div class="cal-faces" id="cal-faces" role="group" aria-label="Each axis and how sure its offset, gain and cross-axis terms are: click one to aim the arrow at it"></div>
           <div class="cal-reading">
             <p class="cal-kicker">Accelerometer</p>
             <p id="cal-tilt"></p>
@@ -994,7 +1018,7 @@
           </div>
         </div>
         <div id="cal-gyro-help" hidden>
-          <div class="cal-faces" id="cal-axes" role="group" aria-label="The three axes: click one to do it next, or a finished one to redo it"></div>
+          <div class="cal-faces" id="cal-axes" role="group" aria-label="Each axis and its gain once measured, lit once its cross-axis terms are too: click one to aim the arrow at it"></div>
           <div class="cal-reading">
             <p class="cal-kicker">Gyroscope</p>
             <p id="cal-turns"></p>
@@ -1004,6 +1028,7 @@
         <p class="dialog-status" id="cal-status" role="status" aria-live="polite"></p>
         <div class="row">
           <button class="primary" id="cal-save" disabled>Save to the board</button>
+          <button id="cal-skip" title="Suggest a different way up, for when the arrow's can't be reached">Another way</button>
           <button id="cal-restart">Start over</button>
         </div>
       </div>
@@ -1040,10 +1065,15 @@
   <div class="dialog-body">
     <div class="info-pop" id="act-help" popover>
       <p>Start the TacHammer at a low level: it hits its end stops hard. Pulses (click, knock, heartbeat) are felt as taps, sines as a buzz.</p>
-      <p>The servo follows the slider while you drag it. Its plot shows the command (blue) against the position its feedback wire reports (orange) over the last 10 s. Spring first measures how the feedback moves, then holds the centre and gives way when you push it.</p>
-      <p>Closing this dialog stops everything, and the servo goes limp.</p>
+      <p>The board sets the trigger servo (an XL330) up itself the first time it answers. Then the trigger works on its own: it springs lightly back to Open and the bar shows how far it's squeezed. The board does this from power-up, with or without this page; untouched for five minutes with nobody watching, it rests until the board is picked up. It needs to know where Open and Closed are: press Find travel, then squeeze the trigger all the way and open it all the way, twice. Set open and Set closed set an end where the trigger is now.</p>
+      <p>Spring pulls the trigger back to where it was when you pressed Spring, in proportion to how far you turn it: almost nothing near there, the Force at full angle at the Full force at angle and beyond. Damping resists quick moves. Change any of them while it runs and you feel it at once. Limp turns its torque off, so you feel the bare gears. All show its angle, current, supply and temperature, and the plot shows the current it draws against the spring's line. If the board hasn't found the servo yet, Spring or Limp looks for it first, which takes up to a second.</p>
+      <p>The trigger servo's settings are saved on the board and reach whichever servo it finds. Force limit caps the spring and every wall; Stiffness is how hard a wall (the wall test's, contact's) pushes back for each degree past it, Damping how much it resists quick moves; Reverse makes angles count the other way. A change takes effect at once, so you can feel it.</p>
+      <p>Hand says which gripper this controller is: it renders only that hand's contact, from the camera or here (Either takes both, for testing). Set Reverse before finding the travel: changing it clears the travel.</p>
+      <p>Contact sends what a robot's gripper would report, 50 times a second while it runs: an object between the fingers at a point of the travel, how it slips, and knocks. The board renders it itself: squeeze past that point and the trigger pushes back as the object would, with a knock that grows with how fast you got there; let go and it's free. Start takes the actuators from the tests above.</p>
+      <p>Closing this dialog stops everything above, and the trigger is on its own again. This browser remembers the spring's, the wall test's and the contact's controls for next time.</p>
     </div>
     <div class="act-grid">
+      <div class="act-stack">
       <section class="act-card">
         <h3>TacHammer</h3>
         <label>Waveform <select id="act-tac-wave"></select></label>
@@ -1051,13 +1081,42 @@
         <div class="row"><button class="primary" id="act-tac-play" type="button" disabled>Play</button><span class="hint" id="act-tac-note"></span></div>
       </section>
       <section class="act-card">
-        <h3>Servo</h3>
-        <div class="row"><label>Pulse <input type="range" id="act-servo-pulse" step="10" disabled><output class="readout" id="act-servo-pulse-out"></output></label><button id="act-servo-center" type="button">Centre</button></div>
-        <div class="row"><label>Motion <select id="act-servo-pattern"></select></label><label>Size <input type="range" id="act-servo-amp" min="1" max="100" value="40"><output class="readout" id="act-servo-amp-out"></output></label></div>
-        <div class="row"><button id="act-servo-run" type="button" disabled>Run</button><button id="act-servo-release" type="button" disabled>Release</button></div>
-        <div class="act-plot"><canvas id="act-servo-plot" aria-label="The servo's command and its measured position over the last 10 seconds"></canvas></div>
-        <p class="readout" id="act-servo-readout"></p>
+        <h3>Trigger servo</h3>
+        <h4>On its own <span class="hint">when nothing below uses it</span></h4>
+        <div class="bar" id="act-squeeze" role="meter" aria-label="How far the trigger is squeezed" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <p class="readout" id="act-home-readout"></p>
+        <div class="row"><label title="Saved on the board: it does this from power-up"><input type="checkbox" id="act-home-on" disabled> Spring back to Open</label>
+          <label title="The same at every angle">Pull <input type="range" id="act-home-pull" step="5" disabled><output class="readout" id="act-home-pull-out"></output></label></div>
+        <div class="row"><button class="primary" id="act-trig-find" type="button" aria-pressed="false" disabled title="Squeeze it all the way and open it all the way, twice">Find travel</button>
+          <button id="act-trig-open" type="button" disabled title="Where the trigger is now is Open">Set open</button><button id="act-trig-closed" type="button" disabled title="Where the trigger is now is Closed">Set closed</button><button id="act-trig-swap" type="button" disabled title="If it springs closed instead of open">Swap ends</button></div>
+        <p class="readout" id="act-trig-travel" aria-live="polite"></p>
+        <h4>Spring and return <span class="hint">back to where it started: Spring harder the further you turn it, Return a light, even pull</span></h4>
+        <div class="row"><label title="What it pushes with just off zero, so it gets all the way back; Return pulls with this at every angle">Force at zero <input type="range" id="act-spring-zero" min="0" max="300" step="5" value="30"><output class="readout" id="act-spring-zero-out"></output></label>
+          <label>Force at full angle <input type="range" id="act-spring-peak" step="10"><output class="readout" id="act-spring-peak-out"></output></label></div>
+        <div class="row"><label>Full force at <input type="range" id="act-spring-full" min="10" max="180" step="5" value="180"><output class="readout" id="act-spring-full-out"></output></label>
+          <label title="At 100%, turning a turn a second adds the full force against you">Damping <input type="range" id="act-spring-damping" min="0" max="100" step="5" value="10"><output class="readout" id="act-spring-damping-out"></output></label></div>
+        <div class="row"><label title="No force once the trigger is back this close to zero, until you turn it out past it again">Deadband <input type="range" id="act-spring-dead" min="0.5" max="10" step="0.5" value="2"><output class="readout" id="act-spring-dead-out"></output></label></div>
+        <div class="row"><button class="primary" id="act-spring-run" type="button" aria-pressed="false" disabled>Spring</button><button id="act-return-run" type="button" aria-pressed="false" disabled title="A light pull back to zero with the force at zero, the same at every angle">Return</button><button id="act-trig-limp" type="button" aria-pressed="false" disabled title="Torque off: the bare gears">Limp</button></div>
+        <p class="readout" id="act-trig-readout"></p>
+        <p class="readout" id="act-spring-readout"></p>
+        <div class="act-plot spring-plot"><canvas id="act-spring-plot" aria-label="Current the trigger servo draws against its angle from zero, with the spring's straight line"></canvas></div>
+        <h4>Wall test <span class="hint">free from where it is, then a wall</span></h4>
+        <div class="row"><label>Wall at <input type="range" id="act-wall-angle" min="5" max="89" value="30"><output class="readout" id="act-wall-angle-out"></output></label>
+          <label>Turning <select id="act-wall-dir"><option value="0">angle up</option><option value="1">angle down</option></select></label></div>
+        <div class="row"><label>Force <input type="range" id="act-wall-force" min="5" max="100" step="5" value="50"><output class="readout" id="act-wall-force-out"></output></label>
+          <button class="primary" id="act-wall-run" type="button" aria-pressed="false" disabled>Start</button></div>
+        <p class="readout" id="act-wall-readout"></p>
+        <p class="readout" id="act-wall-result"></p>
+        <h4>Settings <span class="hint">saved on the board</span></h4>
+        <label>Force limit <input type="range" id="act-trig-limit" step="10" disabled><output class="readout" id="act-trig-limit-out"></output></label>
+        <label>Stiffness <input type="range" id="act-trig-stiffness" step="10" disabled><output class="readout" id="act-trig-stiffness-out"></output></label>
+        <label>Damping <input type="range" id="act-trig-damping" step="10" disabled><output class="readout" id="act-trig-damping-out"></output></label>
+        <div class="row"><label><input type="checkbox" id="act-trig-reverse" disabled> Reverse direction</label><button id="act-trig-defaults" type="button" disabled>Defaults</button></div>
+        <div class="row"><label>Hand <select id="act-trig-hand" disabled><option value="0">Either</option><option value="1">Left</option><option value="2">Right</option></select></label></div>
+        <p class="hint" id="act-trig-note"></p>
       </section>
+      </div>
+      <div class="act-stack">
       <section class="act-card">
         <h3>Inputs</h3>
         <div class="act-inputs">
@@ -1068,6 +1127,15 @@
           </div>
         </div>
       </section>
+      <section class="act-card">
+        <h3>Contact <span class="hint">an object in the gripper, as a robot reports it</span></h3>
+        <div class="row"><label>Object <select id="act-con-object"></select></label><label>Fingers meet it at <input type="range" id="act-con-at" min="0" max="100" value="50"><output class="readout" id="act-con-at-out"></output></label></div>
+        <div class="row"><label>Slipping <input type="range" id="act-con-slip" min="0" max="100" value="0"><output class="readout" id="act-con-slip-out"></output></label>
+          <button id="act-con-knock" type="button" disabled title="The robot's gripper knocks against something">Knock</button>
+          <button class="primary" id="act-con-run" type="button" aria-pressed="false" disabled>Start</button></div>
+        <p class="readout" id="act-con-readout"></p>
+      </section>
+      </div>
     </div>
     <div class="row act-foot"><span class="readout" id="act-rail"></span><button id="act-stop" type="button" disabled>Stop all</button></div>
     <p class="dialog-status" id="act-status" role="status" aria-live="polite"></p>

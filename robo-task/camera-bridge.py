@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Serve robo-task locally and read one explicitly selected P4 IR camera.
+
+From the personal-site root, first run `task build`, then:
+    python3 robo-task/camera-bridge.py --camera p4-ir-<id>.local
+Open http://127.0.0.1:8772/robo-task/ in Chrome. No camera password is needed:
+only the public /identity and /poses endpoints are read. Nothing is written to
+camera or controller firmware. Python 3.9+, standard library only.
+"""
+
+import argparse
+import ipaddress
+import json
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MAX_REPLY = 131072
+ROUTES = {"/api/camera/poses": "/poses", "/api/camera/identity": "/identity"}
+
+
+def local_address(value):
+    """Accept only LAN, link-local or loopback addresses, never arbitrary websites."""
+    try:
+        address = ipaddress.ip_address(value.split("%", 1)[0])
+    except ValueError:
+        return False
+    if address.version == 4:
+        return any(address in ipaddress.ip_network(net) for net in (
+            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8"
+        ))
+    return address.is_loopback or address.is_link_local or address in ipaddress.ip_network("fc00::/7")
+
+
+def camera_target(value, resolve=socket.getaddrinfo):
+    parsed = urllib.parse.urlsplit(value if "://" in value else "http://" + value)
+    if parsed.scheme != "http" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError("--camera must be a local HTTP camera hostname or address")
+    host = parsed.hostname.lower()
+    if not local_address(host) and host != "localhost" and not host.endswith(".local"):
+        raise ValueError("--camera must name a LAN address or a .local camera")
+    try:
+        port = parsed.port or 80
+    except ValueError as exc:
+        raise ValueError("Invalid camera port") from exc
+    answers = resolve(host, port, type=socket.SOCK_STREAM)
+    addresses = sorted({answer[4][0] for answer in answers})
+    if not addresses or any(not local_address(a) for a in addresses):
+        raise ValueError("Camera name did not resolve exclusively to local addresses")
+    # Pin this process to the resolved address. A later DNS change cannot redirect
+    # the proxy; camera HTTP redirects are refused too.
+    address = addresses[0]
+    authority = ("[" + address + "]") if ":" in address else address
+    name = ("[" + host + "]") if ":" in host else host
+    return {"base": "http://" + authority + ":" + str(port), "host": name + (":" + str(port) if port != 80 else "")}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Camera redirect refused")
+
+
+class BridgeHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, site_root, camera, **kwargs):
+        self.camera = camera
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        super().__init__(*args, directory=str(site_root), **kwargs)
+
+    def log_message(self, fmt, *args):
+        # Do not log request URLs: rejected URL queries could contain pasted credentials.
+        pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
+    def allowed(self):
+        hosts = {"127.0.0.1", "localhost", "[::1]"}
+        parsed = urllib.parse.urlsplit("http://" + self.headers.get("Host", ""))
+        try:
+            if parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment or parsed.hostname not in {"127.0.0.1", "localhost", "::1"} or parsed.port != self.server.server_port:
+                return False
+        except ValueError:
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            candidate = urllib.parse.urlsplit(origin)
+            if candidate.scheme != "http" or candidate.netloc not in {h + ":" + str(self.server.server_port) for h in hosts}:
+                return False
+        return True
+
+    def json_reply(self, code, value):
+        body = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.allowed():
+            self.json_reply(403, {"error": "Open the local bridge page"})
+            return
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.query or parsed.fragment:
+            # Static cache-version queries are generated by the site. Proxy routes
+            # never accept a query or a user-selected upstream target.
+            if parsed.path.startswith("/api/"):
+                self.json_reply(400, {"error": "Camera route takes no query"})
+                return
+        if parsed.path in ROUTES:
+            try:
+                request = urllib.request.Request(self.camera["base"] + ROUTES[parsed.path], headers={"Host": self.camera["host"], "Accept": "application/json"})
+                with self.opener.open(request, timeout=.8) as response:
+                    payload = response.read(MAX_REPLY + 1)
+                    if len(payload) > MAX_REPLY:
+                        raise ValueError("Camera reply too large")
+                    value = json.loads(payload)
+                    if not isinstance(value, dict):
+                        raise ValueError("Camera reply is not an object")
+                self.json_reply(200, value)
+            except (OSError, ValueError, urllib.error.URLError):
+                self.json_reply(502, {"error": "Camera did not provide a valid reply"})
+            return
+        if parsed.path == "/":
+            self.send_response(302)
+            self.send_header("Location", "/robo-task/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        decoded = urllib.parse.unquote(parsed.path)
+        if not decoded.startswith("/robo-task/") or any(p in ("..", ".") for p in decoded.split("/")) or "\\" in decoded:
+            self.json_reply(404, {"error": "Unknown route"})
+            return
+        super().do_GET()
+
+    def do_HEAD(self):
+        if not self.allowed():
+            self.send_error(403)
+            return
+        # No upstream HEAD, directory listings or paths outside this application.
+        parsed = urllib.parse.urlsplit(self.path)
+        decoded = urllib.parse.unquote(parsed.path)
+        if not decoded.startswith("/robo-task/") or any(p in ("..", ".") for p in decoded.split("/")) or "\\" in decoded:
+            self.send_error(404)
+            return
+        super().do_HEAD()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+    def do_POST(self):
+        self.json_reply(405, {"error": "This bridge only reads the camera"})
+
+
+def serve(camera, site_root, port=8772):
+    return ThreadingHTTPServer(("127.0.0.1", port), partial(BridgeHandler, camera=camera, site_root=site_root))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--camera", required=True, help="P4 camera .local name or private LAN address")
+    parser.add_argument("--port", type=int, default=8772)
+    parser.add_argument("--site-root", type=Path, default=Path(__file__).resolve().parent.parent / "_site")
+    args = parser.parse_args()
+    try:
+        camera = camera_target(args.camera)
+        if not (args.site_root / "robo-task" / "index.html").is_file():
+            raise ValueError("Build the site first with task build, or pass --site-root to its built output")
+        if not 1024 <= args.port <= 65535:
+            raise ValueError("Choose a port from 1024 to 65535")
+        server = serve(camera, args.site_root.resolve(), args.port)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print("robo-task: http://127.0.0.1:" + str(server.server_port) + "/robo-task/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

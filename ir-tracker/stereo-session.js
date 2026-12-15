@@ -116,7 +116,7 @@
       const generation = this.generation;
       await this.inspect(); this.current(generation);
       const both = this.state.calib;
-      if (!both.every((c) => lensOK(c.lens))) throw new Error('Calibrate and save each camera’s lens in the Camera tab first.');
+      if (!both.every((c) => lensOK(c.lens))) throw new Error('Calibrate and save each camera’s lens in the Cameras tab first.');
       if (both.some((c) => c.active || c.solving)) throw new Error('Finish the running calibration on each camera first.');
       if (JSON.stringify(both[0].board) !== JSON.stringify(both[1].board)) throw new Error('The cameras use different calibration targets. Update both to the same firmware.');
       await this.measure(3); this.current(generation);

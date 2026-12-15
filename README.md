@@ -62,6 +62,24 @@ Content lives in `_data/` and a few pages, not in HTML.
 
 After any edit, run `task check:fast`, then `task serve` to look at it.
 
+## robo-task prototype
+
+Open `/robo-task/` to manipulate objects with the mouse or keyboard. Connect the left and
+right nRF controllers over Web Bluetooth to use their trigger travel and contact feedback.
+The Dynamixel trigger renders resistance while the Drake TacHammer renders impact and slip.
+Set each controller's hand and trigger travel in the controller dashboard before connecting.
+
+For an IR camera on the local network, run `task robo-task CAMERA=p4-ir-<id>.local`, then open
+`http://127.0.0.1:8772/robo-task/` in Chrome. Select the camera's tracked object for each hand
+and set neutral. The bridge reads only the public camera identity and pose routes; it serves
+the page locally so no camera CORS or password settings need changing. The camera must already
+have its lens, object layouts and tracking configured in its own dashboard.
+
+`task check:robo-task` covers device codecs, input freshness, haptic expiry, rope mechanics and
+physical task regressions without hardware. See the [cord model and numerical checks](script/robo-task/rope-mechanics.md)
+for material assumptions and calibration limits. Physical tracking quality, servo feel and a full
+manual knot-tying demonstration still require bench verification.
+
 ## Deployment
 
 Pushes to `main` build and deploy through [`.github/workflows/pages.yml`](.github/workflows/pages.yml);
@@ -74,6 +92,5 @@ See [AGENTS.md](AGENTS.md) for the full field reference, conventions and archite
 
 © Tony Smoragiewicz. All rights reserved: the code, writing and images here may not be
 reused without permission. Third-party code keeps its own license: Leaflet
-([BSD-2-Clause](glide-path/lib/leaflet/LICENSE)) and qrcode-generator
-([MIT](tag-tracker/lib/qrcode-generator/LICENSE)). The photos on /vision/ are CC0 from
+([BSD-2-Clause](glide-path/lib/leaflet/LICENSE)). The photos on /vision/ are CC0 from
 Wikimedia Commons, credited on that page.

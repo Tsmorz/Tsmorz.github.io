@@ -8,6 +8,195 @@
 
 export const CHANGELOG = [
   {
+    id: "2026-12-13-streams-hold-on",
+    date: "2026-12-13",
+    firmware: "next",
+    title: "One restart fewer, and a crash is told once",
+    items: [
+      "The plots and recordings wait while the mouse or the actuators need the link. A board that waited more than 10 seconds restarted itself. It now lets the plots through again after a second at a time, and says so in its log if the link is stuck.",
+      "After a crash, the board's log says so at the next start only, not at every start until the crash report is cleared. The report itself stays until you clear it.",
+    ],
+  },
+  {
+    id: "2026-12-13-trigger-on-its-own",
+    date: "2026-12-13",
+    firmware: "next",
+    title: "The trigger works like a trigger",
+    items: [
+      "Whenever nothing else uses it, the trigger now springs lightly back to Open by itself, from power-up and without this page. Settings › Actuators › Test… shows how far it's squeezed, 0-100%, and sets how hard it pulls back, or turns it off.",
+      "Find travel sets Open and Closed for you: squeeze the trigger all the way and open it all the way, twice. Swap ends turns them round if it springs the wrong way.",
+      "If the board restarts while the trigger is pushing, it lets go at once.",
+      "Stopping a test or closing the dialog now leaves the trigger on its own instead of limp. Press Limp to turn it freely.",
+    ],
+  },
+  {
+    id: "2026-12-13-controls-remembered",
+    date: "2026-12-13",
+    title: "The spring sliders stay where you left them",
+    items: [
+      "This browser remembers the spring, wall test and contact controls under Settings › Actuators › Test… between visits. The TacHammer's level still starts low every time, since it hits its end stops hard.",
+    ],
+  },
+  {
+    id: "2026-12-13-haptics-in-settings",
+    date: "2026-12-13",
+    title: "Haptics moved to Settings",
+    items: [
+      "The Haptics block is now under Settings › Actuators, with the rest of the actuators, instead of at the foot of Recording. Settings stays open beside the page, so you can still play a cue while recording.",
+    ],
+  },
+  {
+    id: "2026-12-13-spring-settles",
+    date: "2026-12-13",
+    firmware: "next",
+    title: "The trigger stops jittering, and its angle no longer sticks",
+    items: [
+      "Spring and Return (Settings › Actuators › Test…) could be strong enough to carry the trigger through where it started and out the other side, over and over. The board now brakes the trigger as it comes back, so it stops there. If it still swings, the board notices within a few swings and eases the pull until the trigger rests.",
+      "The trigger's angle stopped changing once its servo had been turned more than eight times round, and Set open and Set closed then both saved the same angle. It now follows however far it has been turned. If your travel says it isn't set, set both ends again.",
+    ],
+  },
+  {
+    id: "2026-12-13-spring-zero-return",
+    date: "2026-12-13",
+    firmware: "next",
+    title: "A spring that gets all the way back, and Return",
+    items: [
+      "Spring (Settings › Actuators › Test…) now pushes with a Force at zero (30 mA to start) just off where it started, so the trigger gets all the way back instead of humming short of it, and lets go within a Deadband (2° to start), where the servo is quiet.",
+      "Return is a light, even pull back to where the trigger started, the Force at zero at any angle, with the same deadband. Switch between Return and Spring while either runs, keeping the same zero.",
+    ],
+  },
+  {
+    id: "2026-12-12-spring-ramp",
+    date: "2026-12-12",
+    firmware: "next",
+    title: "A spring you can tune",
+    items: [
+      "Spring (Settings › Actuators › Test…) now pulls the trigger back in proportion to how far you turn it: almost nothing near where it started, rising to the force you set at the angle you set (180° unless you change it). The old Spring held its place with its full strength a few degrees out, which felt like on or off.",
+      "Its force, angle and damping change while it runs, and you feel each change at once, from the same zero. The plot under it shows the current the servo draws against the spring's line.",
+    ],
+  },
+  {
+    id: "2026-12-12-actuator-tests-keep-running",
+    date: "2026-12-12",
+    title: "Actuator tests keep running",
+    items: [
+      "Tests in Settings › Actuators › Test… (Spring, the wall test, contact and long cues) now run for as long as they should. Chrome stopped the page renewing them, so the board ended each one after about a second and a half.",
+    ],
+  },
+  {
+    id: "2026-12-12-timing-board-log",
+    date: "2026-12-12",
+    firmware: "next",
+    title: "Timing health and the board log",
+    items: [
+      "The panel under Boards shows whether the selected board kept time: how evenly contact, the spring and the wall test stepped, whether the Drake's live feel ever ran dry, the servo's link, and how busy the board is. It turns red when something ran late.",
+      "Watch board log (same panel) shows the board's own messages, live, until you stop watching, and saves them to a file: no USB cable needed. Pairing codes never leave the board this way.",
+      "While the Actuators dialog is open, the board's status keeps reaching the page even while the live streams are busy.",
+      "A board that stops answering inside restarts by itself and keeps a crash report of where it stopped.",
+      "Connected to a Mac, a board now answers about twice as fast (a test command's reply in ~45 ms rather than ~90) and takes contact from the page within ~45 ms: it was asking the Mac for link speeds in a way the Mac always refused, and advertising fast enough beside the connection to crowd it out.",
+    ],
+  },
+  {
+    id: "2026-12-11-crash-reports-storage",
+    date: "2026-12-11",
+    firmware: "next",
+    title: "Crash reports and storage mode",
+    items: [
+      "A board that hits a fault now restarts by itself and keeps a report of what went wrong. The panel under Boards says when the selected board has one: Download crash report saves it for a developer, and Clear it forgets it.",
+      "Storage mode… (same panel) switches a board off completely for storing it: the battery lasts far longer than in sleep. Only plugging in USB power wakes it.",
+      "Boards save power on links that aren't busy, and come back to full speed the moment they're used.",
+      "The first start after this update moves the board's saved settings and pairings into a new store by itself; there is nothing to do.",
+      "The Trigger servo card has a Wall test: the trigger turns freely from where it is to the angle you choose, then meets a wall. Each touch is timed, so you can see how quickly the force picks up and how far past the wall it went.",
+      "Spring to zero (same card): the trigger always wants to go back to where it started, pushing in proportion to how far you turned it, either way, up to the force you set at 180°.",
+      "Contact, the spring and the wall test now keep their 500 updates a second while the board streams to the page (they could stall for up to a tenth of a second), and the Drake's contact feel no longer cuts out several times a second.",
+    ],
+  },
+  {
+    id: "2026-12-11-contact-haptics",
+    date: "2026-12-11",
+    firmware: "next",
+    title: "Feel what the gripper touches",
+    items: [
+      "A controller now renders a gripper's contact itself: squeeze the trigger to where the fingers meet an object and it pushes back as that object would, with a knock on the Drake that grows with how fast you got there. Objects that slip buzz; knocks the robot feels play too.",
+      "Settings › Actuators › Test… has a Contact card that sends a simulated object (foam to metal) to try it, 50 times a second while it runs.",
+      "The Trigger servo card now keeps the servo's settings on the board: force limit, stiffness, damping, direction, which hand the controller is, and the trigger's travel (Set open, Set closed).",
+      "The XL330-M077 is now the only trigger servo: the older B2122 servo and its Servo card are gone.",
+      "Firmware updates check every byte: the board compares what it received with the file's SHA-256 before it will start it, and keeps new firmware only after it has run 20 seconds connected, so a bad update rolls back by itself.",
+    ],
+  },
+  {
+    id: "2026-12-10-trigger-servo",
+    date: "2026-12-10",
+    firmware: "next",
+    title: "Trigger servo in the Actuators dialog",
+    items: [
+      "A controller board looks for an XL330 trigger servo when it starts and sets it up itself, so a servo straight from the box needs no programming first.",
+      "Settings › Actuators › Test… has a Trigger servo card. Spring holds the trigger where it is with the strength you choose, so it springs back when you let go. Limp turns its torque off. Both show its angle and current.",
+      "Update this page with the boards: this page still works with older firmware, but an older page can't use the actuators of a board running this firmware.",
+    ],
+  },
+  {
+    id: "2026-12-06-shared-tabs-and-camera-settings-close",
+    date: "2026-12-06",
+    title: "Matching tabs and easier camera settings",
+    items: [
+      "Cameras and Controllers use the same tab size and orange accents. Audio & voice matches the other header buttons.",
+      "Camera Settings has a close key. Click outside or press Escape to return to the previous camera tab; dragging from inside keeps Settings open.",
+    ],
+  },
+  {
+    id: "2026-12-06-tracking-usb-network-and-dismiss",
+    date: "2026-12-06",
+    title: "Controller monitoring and matching workspace panels",
+    items: [
+      "The workspace is labelled Real-time object tracking. Updates follows the same compact typography, borders and controls as Cameras and Controllers, with stacked sections on phones.",
+      "Devices has an X to close it. Click away to close workspace popups and controller settings; dragging from inside leaves them open. Closing a capture panel stops its microphone or recording safely.",
+      "View shows the camera's controller orientation, gyro and acceleration through its network connection. Choose a known camera's USB network route to carry these readings alongside video on the native four-pin cable; older or disconnected readings are marked as last samples.",
+    ],
+  },
+  {
+    id: "2026-12-06-cameras-audio-and-voice",
+    date: "2026-12-06",
+    title: "Matching type and one Audio & voice panel",
+    items: [
+      "The workspace follows the earlier Cameras typography, including its compact text and condensed navigation. Cameras and Controllers share matching fonts, weights and spacing. The camera workspace tab is named Cameras. Replay and Settings also share the Controllers icons and button styling.",
+      "Audio & voice combines the microphone picker and voice commands in one panel. Choose no microphone, this computer, a P4 or a controller for camera recordings. Talk starts speech capture; spoken page commands have a separate opt-in.",
+      "The Notes editor and its copy/export controls have been removed. Previously saved text is left untouched in browser storage.",
+      "Cameras contains the same full settings as the device page over WiFi. USB-only controls keep their smaller settings panel; Updates handles firmware installation.",
+    ],
+  },
+  {
+    id: "2026-12-06-camera-recording-and-audio",
+    date: "2026-12-06",
+    title: "Camera recordings, replay and shared microphones",
+    items: [
+      "Camera has Record and Replay beside Settings. Save up to 30 seconds of video, tracking and selected audio in this browser, or export a take to import later.",
+      "Audio in the workspace header selects the same microphone for Camera recordings and Voice & notes: this computer, either connected controller, or a supported P4 camera's own microphone. Camera microphone capture needs updated camera firmware.",
+      "Updated camera firmware reports the filter's full covariance and position and rotation uncertainty for each pose. Recordings retain their timestamped history for every reported object; unavailable confidence stays unavailable in replay.",
+      "Connect board stays at the right of the Camera and Controllers headers. Camera firmware updates live in Updates.",
+      "Popup windows use plain borders and a subtle backdrop, without glowing shadows or background blur.",
+    ],
+  },
+  {
+    id: "2026-12-06-workspace-previews-health-and-news",
+    date: "2026-12-06",
+    title: "Camera views and a clearer workspace",
+    items: [
+      "Camera has a 90° clockwise rotate button beside Mirror. Choosing a camera in View opens its preview right away, with separate mirror and rotation choices for each camera.",
+      "P4 IR camera views use a negative picture in the light theme and the normal picture in dark. Regular webcams keep their natural colors.",
+      "Device health shows the complete hardware profile and endurance test without opening extra sections. Controller settings stay together in one scrollable drawer.",
+      "What's new is in the workspace header, so the same camera and controller changes are available from every tab.",
+    ],
+  },
+  {
+    id: "2026-12-06-controller-settings-scroll",
+    date: "2026-12-06",
+    title: "All controller settings in one place",
+    items: [
+      "The IR workspace shows controller settings together in one scrollable drawer. Scroll through every section while the heading and Close button stay in reach.",
+    ],
+  },
+  {
     id: "2026-12-06-imu-cross-axis",
     date: "2026-12-06",
     title: "IMU calibration measures how the sensor's axes cross",

@@ -107,13 +107,37 @@ export class SmpClient {
   }
 }
 
+// An update keeps itself DFU_PROBATION_MS (src/dfu_policy.h) after the page reconnects; the page
+// waits that out, with margin, before calling one that hasn't confirmed itself a failure.
+export const DFU_PROBATION_MS = 20000;
+export const CONFIRM_WAIT_MS = DFU_PROBATION_MS + 15000;
+export const CONFIRM_POLL_MS = 2000;
+
+/**
+ * Asks `verify()` (a verifyUpdate() of the board) until the update is kept, fails, or
+ * CONFIRM_WAIT_MS passes, with `onWait(seconds left)` while it is still on probation.
+ */
+export async function awaitConfirmation(verify, { sleep, onWait, waitMs = CONFIRM_WAIT_MS, pollMs = CONFIRM_POLL_MS } = {}) {
+  let verdict = await verify();
+  for (let waited = 0; verdict.pending && waited < waitMs; waited += pollMs) {
+    onWait?.(Math.ceil((waitMs - waited) / 1000));
+    await sleep(pollMs);
+    verdict = await verify();
+  }
+  return verdict;
+}
+
 /**
  * Uploads `bytes` into the board's second slot, as large a piece per request as the board takes and
- * PIPELINE_DEPTH requests at a time, each starting where the one before should end. Aborting
- * `signal` stops it after the replies already on their way; the board drops the partial image when
- * the next upload starts from the beginning.
+ * PIPELINE_DEPTH requests at a time, each starting where the one before should end. The first
+ * carries the file's SHA-256: firmware with the image check hashes what it wrote and says whether it
+ * matches with the last reply, and a mismatch throws (nothing is started). Resolves with `matched`:
+ * true, or null from firmware that doesn't check (MCUboot still checks the image when it boots).
+ * Aborting `signal` stops it after the replies already on their way; the board drops the partial
+ * image when the next upload starts from the beginning.
  */
 export async function uploadImage(client, bytes, onProgress, signal) {
+  const sha = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
   let frameLimit = FALLBACK_FRAME_BYTES;
   try {
     const params = await client.request(OP_READ, GROUP_OS, OS_MCUMGR_PARAMS);
@@ -123,16 +147,18 @@ export async function uploadImage(client, bytes, onProgress, signal) {
   }
 
   const send = (start) => {
-    const end = start + uploadChunkLength(frameLimit, bytes.length, start);
-    const reply = client.request(OP_WRITE, GROUP_IMAGE, IMAGE_UPLOAD, uploadBody(bytes.length, start, bytes.subarray(start, end)),
+    const end = start + uploadChunkLength(frameLimit, bytes.length, start, sha);
+    const reply = client.request(OP_WRITE, GROUP_IMAGE, IMAGE_UPLOAD, uploadBody(bytes.length, start, bytes.subarray(start, end), sha),
       { timeoutMs: start === 0 ? FIRST_UPLOAD_TIMEOUT_MS : REPLY_TIMEOUT_MS });
     reply.catch(() => {}); // awaited in turn below; this only stops an early failure going unhandled
     return { reply, end };
   };
+  let matched = null; // what the last piece's reply says of the board's hash check
   const checked = (reply) => {
     if (!Number.isInteger(reply.off) || reply.off < 0 || reply.off > bytes.length) {
       throw new Error("the board sent an invalid upload offset");
     }
+    if (reply.off === bytes.length && typeof reply.match === "boolean") matched = reply.match;
     return reply.off;
   };
 
@@ -165,6 +191,10 @@ export async function uploadImage(client, bytes, onProgress, signal) {
     acked = off;
     onProgress?.(acked / bytes.length);
   }
+  if (matched === false) {
+    throw new Error("the board's copy of the image doesn't match what was sent (SHA-256): try again");
+  }
+  return { matched };
 }
 
 /**

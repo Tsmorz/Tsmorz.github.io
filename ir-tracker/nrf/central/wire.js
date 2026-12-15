@@ -2,7 +2,7 @@ import {document, window} from './central-context.js';
 // Wire formats shared with the firmware (src/sysid_wire.h for the recorded data streams,
 // src/dashboard_wire.h for the control service). Pure functions only, no DOM or Bluetooth, so
 // tests/dashboard/wire.test.mjs can run them in Node. Everything on the wire is little-endian.
-import { KEYS, SERVO_PATTERNS, SERVO_PULSE_US, TACHAMMER_WAVEFORMS } from "./actuators.js";
+import { KEYS, TACHAMMER_WAVEFORMS, TRIGGER_CURRENT_MA, TRIGGER_RETURN, TRIGGER_SETTINGS } from "./actuators.js";
 
 // Control service: LED, mouse settings, latency (DASHBOARD_PROTOCOL_VERSION in dashboard_wire.h).
 export const PROTOCOL_VERSION = 2;
@@ -24,6 +24,12 @@ export const TELEMETRY_IMU_CALIBRATION_FULL = "6f524c01-0013-4a3c-9d21-112233445
 export const TELEMETRY_ACTUATORS = "6f524c01-000d-4a3c-9d21-1122334455aa";
 export const TELEMETRY_JOYSTICK = "6f524c01-000e-4a3c-9d21-1122334455aa";
 export const TELEMETRY_IR_LEDS = "6f524c01-000f-4a3c-9d21-1122334455aa";
+export const TELEMETRY_TRIGGER = "6f524c01-0019-4a3c-9d21-1122334455aa"; // -0013- on 1BDE's firmware before 2026-12-15
+export const TELEMETRY_CONTACT = "6f524c01-0014-4a3c-9d21-1122334455aa"; // contact frames (haptic-contact.js)
+export const TELEMETRY_CRASH = "6f524c01-0015-4a3c-9d21-1122334455aa"; // the last crash's core dump (crash.js)
+export const TELEMETRY_TIMING = "6f524c01-0016-4a3c-9d21-1122334455aa"; // whether the real-time loops kept time (timing.js)
+export const TELEMETRY_BOARD_LOG = "6f524c01-0017-4a3c-9d21-1122334455aa"; // the board's log as text, while subscribed (timing.js)
+export const TELEMETRY_TRIGGER_RETURN = "6f524c01-0018-4a3c-9d21-1122334455aa"; // what pulls the trigger back to Open
 export const DATA_SERVICE = "6f524c03-0001-4a3c-9d21-1122334455aa";
 export const DATA_IMU = "6f524c03-0002-4a3c-9d21-1122334455aa";
 export const DATA_ENVELOPE = "6f524c03-0003-4a3c-9d21-1122334455aa";
@@ -386,7 +392,8 @@ export function decodeBattery(view) {
 }
 
 /** Puts the board to sleep (as a 5 s USER hold does); a USER press wakes it. */
-export const encodeSleep = () => Uint8Array.of(PROTOCOL_VERSION, 1);
+export const encodeSleep = () => Uint8Array.of(PROTOCOL_VERSION, 1); // POWER_COMMAND_SLEEP
+export const encodeStorage = () => Uint8Array.of(PROTOCOL_VERSION, 2); // POWER_COMMAND_STORAGE
 
 /** Encodes the command that clears the latency probe, to start a measurement. */
 export function encodeLatencyReset() {
@@ -483,11 +490,18 @@ export function crc32(bytes) {
 }
 
 // The Actuators dialog's test commands and the board's status (struct dashboard_actuator_command /
-// dashboard_actuator_status, dashboard_wire.h). 3-5 were the ERM's, retired with it.
+// dashboard_actuator_status, dashboard_wire.h). 3-5 were the ERM's and 6-8 the B2122 servo's,
+// retired with them.
 export const ACTUATOR_COMMANDS = {
-  stopAll: 1, tachammerPlay: 2, servoPattern: 6, servoPulse: 7, servoRelease: 8,
+  stopAll: 1, tachammerPlay: 2, triggerSpring: 9, triggerLimp: 10, triggerWall: 11, triggerHooke: 12, triggerHookeZero: 13,
 };
-export const ACTUATOR_STATUS_BYTES = 15;
+// The spring's deadband, tenths of a degree (ACTUATOR_SPRING_DEADBAND_MAX_DDEG).
+export const ACTUATOR_SPRING_DEADBAND_MAX_DDEG = 100;
+// The wall test's angle, tenths of a degree (ACTUATOR_WALL_MIN_DDEG/MAX_DDEG).
+export const ACTUATOR_WALL_DDEG = { min: 50, max: 890 };
+export const ACTUATOR_STATUS_BYTES = 38;
+const ACTUATOR_STATUS_BYTES_BEFORE_WALL = 27; // firmware from before the wall test
+const ACTUATOR_STATUS_BYTES_BEFORE_TRIGGER = 15; // firmware from before the trigger servo
 
 const inList = (list, id) => list.some((entry) => entry.id === id);
 const isLevel = (level) => Number.isInteger(level) && level >= 1 && level <= 100;
@@ -498,14 +512,18 @@ function actuatorCommandValid({ command, id, level, value }) {
   const c = ACTUATOR_COMMANDS;
   switch (command) {
     case c.stopAll:
-    case c.servoRelease:
+    case c.triggerLimp:
       return true;
     case c.tachammerPlay:
       return inList(TACHAMMER_WAVEFORMS, id) && isLevel(level);
-    case c.servoPattern:
-      return inList(SERVO_PATTERNS, id) && isLevel(level);
-    case c.servoPulse:
-      return within(value, SERVO_PULSE_US.min, SERVO_PULSE_US.max);
+    case c.triggerSpring:
+      return within(value, TRIGGER_CURRENT_MA.min, TRIGGER_CURRENT_MA.max);
+    case c.triggerWall:
+      return within(id, 0, 1) && isLevel(level) && within(value, ACTUATOR_WALL_DDEG.min, ACTUATOR_WALL_DDEG.max);
+    case c.triggerHooke:
+      return within(value, TRIGGER_CURRENT_MA.min, TRIGGER_CURRENT_MA.max) && isLevel(level) && within(id, 0, 100);
+    case c.triggerHookeZero:
+      return within(value, 0, TRIGGER_CURRENT_MA.max) && within(id, 0, ACTUATOR_SPRING_DEADBAND_MAX_DDEG);
     default:
       return false;
   }
@@ -524,25 +542,124 @@ export function encodeActuatorCommand({ command, id = 0, level = 0, value = 0 })
   return bytes;
 }
 
-/** Decodes the board's actuator status, or null if it is not one. */
+/**
+ * Decodes the board's actuator status, or null if it is not one. `trigger` is the XL330 trigger
+ * servo's part ({ state, model, position, currentMa, voltage (V), temperatureC }; all but state
+ * and model 0 unless it is being read) and `haptics` what it does with contact frames ({ state
+ * (haptic-contact.js's HAPTIC_STATES), travel (0 open to 65535 closed) }); both null from firmware
+ * too old to send them. `wall` is the wall test's last touch ({ touches, speedDps, riseMs, peakMs,
+ * peakMa, pastDeg }: wall_probe.h), null from firmware before it.
+ */
 export function decodeActuatorStatus(view) {
-  if (view.byteLength !== ACTUATOR_STATUS_BYTES || view.getUint8(0) !== PROTOCOL_VERSION) return null;
+  const length = view.byteLength;
+  const lengths = [ACTUATOR_STATUS_BYTES, ACTUATOR_STATUS_BYTES_BEFORE_WALL, ACTUATOR_STATUS_BYTES_BEFORE_TRIGGER];
+  if (!lengths.includes(length) || view.getUint8(0) !== PROTOCOL_VERSION) return null;
   const flags = view.getUint8(1);
-  const pulse = view.getUint16(5, true);
   return {
     railOn: Boolean(flags & 0x01),
     tachammerReady: Boolean(flags & 0x02),
-    servoReady: Boolean(flags & 0x08),
     analogReady: Boolean(flags & 0x10),
     tachammerWaveform: view.getUint8(2) || null,
-    servoPattern: view.getUint8(3) || null,
     keys: view.getUint8(4),
-    servoPulseUs: pulse || null,
-    servoFeedbackMv: view.getUint16(7, true),
-    servoRailMv: view.getUint16(9, true),
     joystickXMv: view.getUint16(11, true),
     joystickYMv: view.getUint16(13, true),
+    trigger: length === ACTUATOR_STATUS_BYTES_BEFORE_TRIGGER ? null : {
+      state: view.getUint8(15),
+      model: view.getUint16(16, true),
+      position: view.getInt16(18, true),
+      currentMa: view.getInt16(20, true),
+      voltage: view.getUint8(22) / 10,
+      temperatureC: view.getUint8(23),
+    },
+    haptics: length === ACTUATOR_STATUS_BYTES_BEFORE_TRIGGER ? null : {
+      state: view.getUint8(24),
+      travel: view.getUint16(25, true),
+    },
+    wall: length !== ACTUATOR_STATUS_BYTES ? null : {
+      touches: view.getUint8(27),
+      speedDps: view.getUint16(28, true),
+      riseMs: view.getUint16(30, true) / 10,
+      peakMs: view.getUint16(32, true) / 10,
+      peakMa: view.getUint16(34, true),
+      pastDeg: view.getUint16(36, true) / 100,
+    },
   };
+}
+
+// The trigger servo's settings and what the board knows of the servo (struct dashboard_trigger_settings
+// and dashboard_trigger_servo, dashboard_wire.h): the host writes the 13 bytes of settings and reads
+// them back followed by 4 about the servo.
+const TRIGGER_REVERSE = 0x01; // DASHBOARD_TRIGGER_REVERSE
+const TRIGGER_SERVO_FOUND = 0x01; // DASHBOARD_TRIGGER_SERVO_FOUND
+const TRIGGER_SERVO_IN_STEP = 0x02; // DASHBOARD_TRIGGER_SERVO_IN_STEP
+
+/** Whether the firmware would take these settings (trigger_settings_valid()). */
+export function triggerSettingsValid({ currentLimitMa, stiffness, damping, reverse, hand, open, closed }) {
+  const t = TRIGGER_SETTINGS;
+  return typeof reverse === "boolean" && within(currentLimitMa, t.currentLimitMinMa, t.currentLimitMaxMa) &&
+    within(stiffness, 0, t.gainMax) && within(damping, 0, t.gainMax) && within(hand, 0, t.handMax) &&
+    within(open, 0, t.countsPerTurn - 1) && within(closed, 0, t.countsPerTurn - 1);
+}
+
+/** Encodes settings as dashboard_decode_trigger_settings() expects; null for ones it refuses. */
+export function encodeTriggerSettings(settings) {
+  if (!triggerSettingsValid(settings)) return null;
+  const bytes = new Uint8Array(13);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, PROTOCOL_VERSION);
+  view.setUint8(1, settings.reverse ? TRIGGER_REVERSE : 0);
+  view.setUint16(2, settings.currentLimitMa, true);
+  view.setUint16(4, settings.stiffness, true);
+  view.setUint16(6, settings.damping, true);
+  view.setUint8(8, settings.hand);
+  view.setUint16(9, settings.open, true);
+  view.setUint16(11, settings.closed, true);
+  return bytes;
+}
+
+/**
+ * Decodes the board's reply: { settings: { currentLimitMa, stiffness, damping, reverse, hand, open,
+ * closed }, servo: { found, inStep, id, firmware, hardwareError } }, or null if it is not that.
+ */
+export function decodeTriggerServo(view) {
+  if (view.byteLength !== 17 || view.getUint8(0) !== PROTOCOL_VERSION) return null;
+  const flags = view.getUint8(13);
+  return {
+    settings: {
+      currentLimitMa: view.getUint16(2, true),
+      stiffness: view.getUint16(4, true),
+      damping: view.getUint16(6, true),
+      reverse: (view.getUint8(1) & TRIGGER_REVERSE) !== 0,
+      hand: view.getUint8(8),
+      open: view.getUint16(9, true),
+      closed: view.getUint16(11, true),
+    },
+    servo: {
+      found: (flags & TRIGGER_SERVO_FOUND) !== 0,
+      inStep: (flags & TRIGGER_SERVO_IN_STEP) !== 0,
+      id: view.getUint8(14),
+      firmware: view.getUint8(15),
+      hardwareError: view.getUint8(16),
+    },
+  };
+}
+
+// What the trigger is pulled back to Open with whenever nothing else uses it (struct
+// dashboard_trigger_return, dashboard_wire.h): mA, 0 for none.
+
+/** Whether the firmware would take this pull (trigger_return_valid()). */
+export const triggerReturnValid = ({ pullMa }) => pullMa === 0 || within(pullMa, TRIGGER_RETURN.minMa, TRIGGER_RETURN.maxMa);
+
+/** Encodes it as dashboard_decode_trigger_return() expects; null for one it refuses. */
+export function encodeTriggerReturn(wanted) {
+  if (!triggerReturnValid(wanted)) return null;
+  return Uint8Array.of(PROTOCOL_VERSION, 0, wanted.pullMa & 255, wanted.pullMa >>> 8);
+}
+
+/** Decodes the board's, or null if it is not one. */
+export function decodeTriggerReturn(view) {
+  if (view.byteLength !== 4 || view.getUint8(0) !== PROTOCOL_VERSION) return null;
+  return { pullMa: view.getUint16(2, true) };
 }
 
 // The joystick's response curve (struct dashboard_joystick_tuning, dashboard_wire.h; joystick_mouse.h):
@@ -611,3 +728,34 @@ export const TELEMETRY_CONTROL = "6f524c01-0010-4a3c-9d21-1122334455aa";
 
 export const TELEMETRY_HEALTH = "6f524c01-0011-4a3c-9d21-1122334455aa";
 export const TELEMETRY_PROFILE = "6f524c01-0012-4a3c-9d21-1122334455aa";
+
+// The last crash's core dump (struct dashboard_crash_request / _status / _chunk, dashboard_wire.h): a
+// write says what the next read gives, the status or a piece of the stream from an offset.
+export const CRASH_COMMANDS = Object.freeze({ status: 0, read: 1, erase: 2 }); // enum dashboard_crash_command
+export const CRASH_CHUNK = 200; // DASHBOARD_CRASH_CHUNK
+
+/** A crash request ({ command, offset }) as dashboard_decode_crash_request() takes it. */
+export function encodeCrashRequest({ command, offset = 0 }) {
+  if (!Object.values(CRASH_COMMANDS).includes(command) || !Number.isInteger(offset) || offset < 0 || offset > 0xffffffff) return null;
+  const bytes = new Uint8Array(6);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, PROTOCOL_VERSION);
+  view.setUint8(1, command);
+  view.setUint32(2, offset, true);
+  return bytes;
+}
+
+/** The board's crash status ({ present, truncated, length, crc32 }), or null if it isn't one. */
+export function decodeCrashStatus(view) {
+  if (view.byteLength !== 12 || view.getUint8(0) !== PROTOCOL_VERSION) return null;
+  const flags = view.getUint8(1);
+  return { present: Boolean(flags & 1), truncated: Boolean(flags & 2), length: view.getUint32(4, true), crc32: view.getUint32(8, true) };
+}
+
+/** A piece of the stream ({ offset, bytes }), or null if it isn't one. */
+export function decodeCrashChunk(view) {
+  if (view.byteLength < 8 || view.getUint8(0) !== PROTOCOL_VERSION) return null;
+  const count = view.getUint16(2, true);
+  if (view.byteLength !== 8 + count || count > CRASH_CHUNK) return null;
+  return { offset: view.getUint32(4, true), bytes: new Uint8Array(view.buffer, view.byteOffset + 8, count).slice() };
+}

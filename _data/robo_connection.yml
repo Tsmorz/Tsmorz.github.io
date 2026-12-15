@@ -1,0 +1,43 @@
+---
+title: Connect the prototype
+intro: Use robo-task on its own with a mouse, or connect your controllers and IR camera
+  for the full demonstration.
+back: Back to robo-task
+controllers:
+  title: nRF controllers
+  steps:
+  - Open the controller dashboard and set each controller's hand to Left or Right.
+  - Set the Dynamixel trigger's open and closed travel, and choose a comfortable force
+    limit.
+  - Return to robo-task in Chrome, then connect the controller for each hand.
+  - For the quickest response, plug the controller in and press Use USB once. Connect
+    then uses the cable whenever it is there, and Bluetooth otherwise.
+  - Squeeze a trigger to close its gripper. Contact resistance goes to the Dynamixel;
+    impact and slip go to the Drake TacHammer.
+  dashboard: Open controller dashboard
+  note: Bluetooth pairing needs a browser prompt. Each controller must support the
+    current contact-feedback service.
+camera:
+  title: IR camera
+  steps:
+  - Configure the camera's lens and tracked object layouts in its own dashboard first.
+  - From a checkout of personal-site, start the local camera bridge with your camera's
+    permanent hostname.
+  - Open the local robo-task address, connect the camera and assign a tracked object
+    to each hand.
+  - Face the camera, hold a comfortable start pose and set neutral. Set neutral again
+    after moving the camera or restarting it.
+  command: task robo-task CAMERA=p4-ir-<id>.local
+  address: http://127.0.0.1:8772/robo-task/
+  open: Open local robo-task
+  note: The local bridge reads camera poses and serves this page on your computer.
+    Camera passwords and network settings stay in the camera dashboard.
+feedback:
+  title: Try the demo
+  steps:
+  - Start with the ball and bowl to check movement, trigger travel and contact feedback.
+  - Build the three-block tower, try the loaded tray, then switch to knot tying for
+    a two-handed rope exercise.
+  - Restart returns both grippers and the objects to their starting positions.
+  note: The page uses simulated contact loads. Tracking accuracy, the feel of the
+    physical triggers and a complete manual knot demonstration still need bench verification.

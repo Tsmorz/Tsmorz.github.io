@@ -4,7 +4,7 @@
 import { CHANGELOG, boardBehind, firmwareNote, latestFirmware, unseen } from "./changelog.js";
 
 const $ = (id) => document.getElementById(id);
-const SEEN_KEY = "whats-new-seen";
+export const SEEN_KEY = "whats-new-seen";
 
 let getBoards = () => [];
 
@@ -49,13 +49,23 @@ function renderList() {
 
 export function initWhatsNew(options) {
   ({ getBoards } = options);
-  $("whats-new").addEventListener("toggle", (event) => {
-    if (event.newState !== "open") return;
+  if (options.central) {
+    $("whats-new-key").hidden = true;
+    return null;
+  }
+  function opened() {
     renderList(); // drawn before marking, so what's new still shows as new this time
     markAllSeen();
     renderKey();
+  }
+  $("whats-new").addEventListener("toggle", (event) => {
+    if (event.newState !== "open") return;
+    opened();
   });
   renderKey();
+  // The workspace can open the global popover while this shared module loads.
+  if ($("whats-new").matches?.(":popover-open")) opened();
+  return { refresh: renderKey };
 }
 
 /** The Boards list's firmware cell: the version, with an arrow and a hint if a newer release exists. */

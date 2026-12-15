@@ -12,14 +12,17 @@ import {
   LOG_COMMAND, LOG_DATA, LOG_SERVICE, LOG_STATUS,
   TELEMETRY_BATTERY, TELEMETRY_CLOCK, TELEMETRY_IMU_RANGES, TELEMETRY_MOTION_WAKE, TELEMETRY_LATENCY, TELEMETRY_LED, TELEMETRY_MOUSE, TELEMETRY_POWER, TELEMETRY_TEMPERATURE_OFFSET, TELEMETRY_IMU_CALIBRATION,
   TELEMETRY_IMU_CALIBRATION_FULL, TELEMETRY_ACTUATORS, TELEMETRY_JOYSTICK, TELEMETRY_SERVICE, decodeActuatorStatus, encodeActuatorCommand, keyFromEvent,
-  decodeJoystickTuning, encodeJoystickTuning, TELEMETRY_IR_LEDS, decodeIrLeds, encodeIrLeds, crc32, decodeImuRanges, encodeImuRanges, temperatureFromEvent,
+  decodeJoystickTuning, encodeJoystickTuning, TELEMETRY_IR_LEDS, decodeIrLeds, encodeIrLeds, TELEMETRY_TRIGGER, decodeTriggerServo, encodeTriggerSettings, TELEMETRY_TRIGGER_RETURN, decodeTriggerReturn, encodeTriggerReturn, TELEMETRY_CONTACT, TELEMETRY_CRASH, TELEMETRY_TIMING, TELEMETRY_BOARD_LOG, CRASH_COMMANDS, decodeCrashStatus, encodeCrashRequest, crc32, decodeImuRanges, encodeImuRanges, temperatureFromEvent,
   decodeBattery, decodeBoardInfo, decodeEnvelopeBatch, decodeLedColor,
   decodeAudioChunk, decodeClockPair, decodeClockStatus, decodeEvent, decodeImuBatch, decodeMotionWake, decodeLatencyReport, decodeLogChunk, decodeLogStatus, decodeMouseSettings, decodeSpectrumBatch, decodeTemperatureOffset, decodeImuCalibration, encodeImuCalibration,
   decodeImuCalibrationFull, encodeImuCalibrationFull,
   encodeClockRole, encodeStreamStart, encodeStreamStop, encodeLatencyReset, encodeLedColor, encodeMotionWake, encodeTemperatureOffset, encodeLogErase, encodeLogRead, encodeLogStart, encodeLogStop,
-  encodeMouseSettings, encodeSleep, missedSince,
+  encodeMouseSettings, encodeSleep, encodeStorage, missedSince,
 } from "./wire.js";
 import { ControlClient } from "./control.js";
+import { encodeContact } from "./haptic-contact.js";
+import { readCrashDump } from "./crash.js";
+import { decodeTiming } from "./timing.js";
 import { TELEMETRY_CONTROL } from "./wire.js";
 import { applyCalibration } from "./imu-calibration.js";
 import { RateMeter } from "./rate-meter.js";
@@ -74,6 +77,7 @@ export class Board extends EventTarget {
     this.label = "";
     this.firmwareVersion = "";
     this.chars = {};
+    this.services = {}; // the ones a later retry needs (retryActuators())
     this.writeChain = Promise.resolve();
     this.unwrap = continueFrom?.unwrap ?? new TimeUnwrapper();
     // The last IMU batch seen, { seq, hostMs }: unlike lastSeq, not forgotten over a pause.
@@ -112,6 +116,9 @@ export class Board extends EventTarget {
     this.actuatorsWatched = false; // whether its status notifications are on (watchActuators())
     this.joystickTuning = null; // { deadzonePercent, slowGain, fastGain } (wire.js), if this firmware has the joystick mouse
     this.irLeds = null; // { on, levelPercent } (wire.js), if this firmware drives IR tracking LEDs
+    this.triggerServo = null; // { settings, servo } (wire.js), if this firmware keeps trigger servo settings
+    this.triggerReturn = null; // { pullMa } (wire.js), if this firmware springs the trigger back by itself
+    this.crash = null; // { present, truncated, length, crc32 } (wire.js), if this firmware keeps crash reports
     // Each clock source's times wrap too, on its own clock: one unwrapper per source board.
     this.sourceUnwraps = continueFrom?.sourceUnwraps ?? new Map();
     this.seen = new Set();
@@ -227,6 +234,11 @@ export class Board extends EventTarget {
     await this.connectHealth(control);
     await this.connectJoystickTuning(control);
     await this.connectIrLeds(control);
+    await this.connectTriggerServo(control);
+    await this.connectTriggerReturn(control);
+    await this.connectContact(control);
+    await this.connectCrash(control);
+    await this.connectTiming(control);
 
     await this.connectLog(server, subscribe);
     await this.connectAudio(server, subscribe);
@@ -428,14 +440,42 @@ export class Board extends EventTarget {
   }
 
   async connectActuators(control) {
+    this.services.telemetry = control;
+    this.actuatorsError = null;
     try {
       this.chars.actuators = await control.getCharacteristic(TELEMETRY_ACTUATORS);
-    } catch {
+    } catch (error) {
+      // Firmware without actuators, or Chrome failing to look it up: kept, so the page can say
+      // which and try again (retryActuators()) rather than call the board actuator-less.
+      this.actuatorsError = error?.message ?? String(error);
+      console.warn(`${this.displayName}: actuators characteristic: ${this.actuatorsError}`);
       return;
     }
     this.listen(this.chars.actuators, (event) => this.onActuators(event.target.value));
     this.actuatorsWatched = false;
-    this.onActuators(await this.chars.actuators.readValue());
+    try {
+      this.onActuators(await this.chars.actuators.readValue());
+    } catch (error) {
+      this.actuatorsError = error?.message ?? String(error);
+      console.warn(`${this.displayName}: actuators status read: ${this.actuatorsError}`);
+    }
+  }
+
+  /** Looks the actuators characteristic up again, after connectActuators() couldn't. */
+  async retryActuators() {
+    if (!this.connected || this.chars.actuators || !this.services.telemetry) return;
+    await this.queue(() => this.connectActuators(this.services.telemetry));
+    if (this.chars.actuators) this.dispatchEvent(new Event("actuators"));
+  }
+
+  /**
+   * Reads the actuators' status again. One read that didn't decode (a handle Chrome kept from
+   * before a firmware change) used to leave the board looking actuator-less, and its dialog dead,
+   * for the rest of the session.
+   */
+  async refreshActuators() {
+    if (!this.connected || !this.chars.actuators) return;
+    this.onActuators(await this.queue(() => this.chars.actuators.readValue()));
   }
 
   onActuators(view) {
@@ -447,7 +487,7 @@ export class Board extends EventTarget {
 
   /** Whether this firmware drives the controller's actuators (the Actuators dialog). */
   get hasActuators() {
-    return Boolean(this.chars.actuators && this.actuators);
+    return Boolean(this.chars.actuators); // the status itself may not have arrived yet
   }
 
   /**
@@ -476,6 +516,158 @@ export class Board extends EventTarget {
       return;
     }
     this.irLeds = decodeIrLeds(await this.chars.irLeds.readValue());
+  }
+
+  async connectTriggerServo(control) {
+    try {
+      this.chars.trigger = await control.getCharacteristic(TELEMETRY_TRIGGER);
+    } catch {
+      return;
+    }
+    this.takeTriggerServo(await this.chars.trigger.readValue());
+  }
+
+  async connectTriggerReturn(control) {
+    try {
+      this.chars.triggerReturn = await control.getCharacteristic(TELEMETRY_TRIGGER_RETURN);
+    } catch {
+      return; // firmware whose trigger only moves when told to
+    }
+    this.triggerReturn = decodeTriggerReturn(await this.chars.triggerReturn.readValue());
+  }
+
+  takeTriggerServo(view) {
+    const decoded = decodeTriggerServo(view);
+    if (decoded) this.triggerServo = decoded;
+    // What a read that didn't decode gave, so the card can say so rather than "update it".
+    this.triggerServoUnreadable = decoded ? null : view.byteLength;
+  }
+
+  /** Reads the trigger servo's settings again (see refreshActuators()). */
+  async refreshTriggerServo() {
+    if (!this.connected || !this.chars.trigger) return;
+    this.takeTriggerServo(await this.queue(() => this.chars.trigger.readValue()));
+  }
+
+  async connectContact(control) {
+    try {
+      this.chars.contact = await control.getCharacteristic(TELEMETRY_CONTACT);
+    } catch {
+      // firmware without contact frames
+    }
+  }
+
+  /** Timing health and the board log (timing.js), if this firmware has them. */
+  async connectTiming(control) {
+    for (const [name, uuid] of [["timing", TELEMETRY_TIMING], ["boardLog", TELEMETRY_BOARD_LOG]]) {
+      try { this.chars[name] = await control.getCharacteristic(uuid); }
+      catch { /* firmware before 2026-12-12 */ }
+    }
+    if (this.chars.boardLog) {
+      const decoder = new TextDecoder();
+      this.listen(this.chars.boardLog, (event) => this.onBoardLog?.(decoder.decode(event.target.value)));
+    }
+    await this.refreshTiming();
+  }
+  async refreshTiming() {
+    if (!this.connected || !this.chars.timing) return;
+    if (this.timingReading) return this.timingReading;
+    this.timingReading = this.queue(() => this.chars.timing.readValue())
+      .then((view) => { this.timing = decodeTiming(view); })
+      .finally(() => { this.timingReading = null; });
+    return this.timingReading;
+  }
+  /** The board's log lines as text, to `onText`, until called with null. */
+  async watchBoardLog(onText) {
+    if (!this.chars.boardLog) throw new Error("this board's firmware has no board log: update it");
+    this.onBoardLog = onText;
+    if (!this.connected) return;
+    await this.queue(() => (onText ? this.chars.boardLog.startNotifications() : this.chars.boardLog.stopNotifications()));
+  }
+
+  async connectCrash(control) {
+    try {
+      this.chars.crash = await control.getCharacteristic(TELEMETRY_CRASH);
+    } catch {
+      return; // firmware without crash reports
+    }
+    await this.write(this.chars.crash, encodeCrashRequest({ command: CRASH_COMMANDS.status }));
+    this.crash = decodeCrashStatus(await this.queue(() => this.chars.crash.readValue()));
+  }
+
+  /** Reads the board's last crash report (crash.js): { status, bytes }, bytes null without one. */
+  async downloadCrash(onProgress) {
+    if (!this.chars.crash) throw new Error("this board's firmware doesn't keep crash reports: update it");
+    const result = await readCrashDump({
+      write: (bytes) => this.write(this.chars.crash, bytes),
+      read: () => this.queue(() => this.chars.crash.readValue()),
+    }, onProgress);
+    this.crash = result.status;
+    this.changed();
+    return result;
+  }
+
+  /** Forgets the board's crash report. */
+  async clearCrash() {
+    if (!this.chars.crash) return;
+    await this.write(this.chars.crash, encodeCrashRequest({ command: CRASH_COMMANDS.erase }));
+    this.crash = decodeCrashStatus(await this.queue(() => this.chars.crash.readValue()));
+    this.changed();
+  }
+
+  /** Whether this firmware takes contact frames (haptic-contact.js). */
+  get hasContact() {
+    return Boolean(this.chars.contact);
+  }
+
+  /**
+   * Sends a contact frame without a response. One waiting behind other GATT operations is replaced
+   * by a newer one rather than queued after it: only the latest matters.
+   */
+  sendContact(frame) {
+    const bytes = encodeContact(frame);
+    if (!this.chars.contact) throw new Error("this board's firmware can't take contact frames: update it");
+    if (!bytes) throw new Error("the board won't take that frame");
+    const waiting = this.contactWaiting;
+    this.contactWaiting = bytes;
+    if (waiting) return this.contactSending;
+    this.contactSending = this.queue(() => {
+      const next = this.contactWaiting;
+      this.contactWaiting = null;
+      return this.chars.contact.writeValueWithoutResponse(next);
+    });
+    return this.contactSending;
+  }
+
+  /** Reads the trigger servo's settings again, with what the board now knows of the servo. */
+  async readTriggerServo() {
+    if (!this.chars.trigger || !this.connected) return this.triggerServo;
+    this.takeTriggerServo(await this.queue(() => this.chars.trigger.readValue()));
+    this.changed();
+    return this.triggerServo;
+  }
+
+  /** Saves the trigger servo's settings on the board (a servo in use takes them at once), then reads them back. */
+  async setTriggerSettings(settings) {
+    const bytes = encodeTriggerSettings(settings);
+    if (!this.chars.trigger) throw new Error("this board's firmware can't keep trigger servo settings: update it");
+    if (!bytes) throw new Error("the board won't take those settings");
+    await this.write(this.chars.trigger, bytes);
+    return this.readTriggerServo();
+  }
+
+  /**
+   * Saves what pulls the trigger back to Open ({ pullMa }, 0 for none), then reads it back. The
+   * board starts pulling at once, even after a Stop all.
+   */
+  async setTriggerReturn(wanted) {
+    const bytes = encodeTriggerReturn(wanted);
+    if (!this.chars.triggerReturn) throw new Error("this board's firmware can't spring the trigger back by itself: update it");
+    if (!bytes) throw new Error("the board won't take that pull");
+    await this.write(this.chars.triggerReturn, bytes);
+    this.triggerReturn = decodeTriggerReturn(await this.queue(() => this.chars.triggerReturn.readValue()));
+    this.changed();
+    return this.triggerReturn;
   }
 
   /** Switches the IR tracking LEDs and saves the choice on the board, then reads it back. */
@@ -748,6 +940,11 @@ export class Board extends EventTarget {
   /** Puts the board to sleep; it disconnects at once, and wakes on a USER press. */
   sleep() {
     return this.write(this.chars.power, encodeSleep());
+  }
+
+  /** Storage: the board switches its own power off (ship mode) until USB power returns. */
+  store() {
+    return this.write(this.chars.power, encodeStorage());
   }
 
   disconnect() {

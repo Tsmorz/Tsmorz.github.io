@@ -2,8 +2,10 @@
 // /data-logger/ (see device-health.js).
 import { WIRING_PROFILES, profileValid } from "./device-health.js";
 
-export function bindProfileEditor(container, { save }) {
-  container.innerHTML = `<details><summary>Hardware profile</summary>
+export function bindProfileEditor(container, { save, expanded = false }) {
+  const start = expanded ? '<div class="hardware-profile-editor"><h3>Hardware profile</h3>' : '<details><summary>Hardware profile</summary>';
+  const end = expanded ? '</div>' : '</details>';
+  container.innerHTML = `${start}
     <p data-wiring>No profile received. Update the firmware to configure this board.</p>
     <p>Wiring, limits and calibration are saved on this board. Stop actuators before saving.</p>
     <form><fieldset disabled><label>Wiring <select name="wiring" aria-label="Where the TacHammer amp and joystick are wired"></select></label>
@@ -13,7 +15,7 @@ export function bindProfileEditor(container, { save }) {
     <label><input name="calibrated" type="checkbox"> Use measured joystick calibration</label>
     <p>Enter the measured low, centre and high voltages (mV, 0–3300) for each axis. Leave calibration off to use automatic centring.</p>
     ${["X", "Y"].map((axis, a) => `<div>Joystick ${axis} ${["low", "centre", "high"].map((label, i) => `<label>${label} <input name="axis${a}${i}" aria-label="Joystick ${axis} ${label} mV" type="number" min="0" max="3300" required></label>`).join(" ")}</div>`).join("")}
-    <button type="submit">Save on board</button></fieldset></form><p role="status" data-result></p></details>`;
+    <button type="submit">Save on board</button></fieldset></form><p role="status" data-result></p>${end}`;
   const form = container.querySelector("form"), fields = form.elements, result = container.querySelector("[data-result]");
   let profile = null, boardKey = null, busy = false, edited = false, available = false;
   form.addEventListener("input", () => { edited = true; });

@@ -4,6 +4,9 @@
   else root.P4Webcams = api;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
+  function isInfraredCamera(label) {
+    return typeof label === 'string' && /\b(?:ESP32[-\s]*)?P4\s+IR\s+Camera(?=$|[\s(])/i.test(label);
+  }
   // Own each capture independently. A cancelled permission prompt can resolve
   // after Stop or after another source was selected; that stream must close.
   class Sessions {
@@ -55,5 +58,5 @@
       }
     }
   }
-  return {Sessions};
+  return {Sessions, isInfraredCamera};
 });

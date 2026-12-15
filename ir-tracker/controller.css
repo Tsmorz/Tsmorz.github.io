@@ -7,5 +7,6 @@
 .controller-state{font-size:12px;color:var(--muted);margin:0 0 14px;line-height:1.7}
 .controller-state.bad{color:var(--red)}
 .controller-frame-wrap{min-width:0;border:1px solid var(--rule);border-radius:4px;background:var(--body);overflow:hidden}
+#cameraToolsPanel .controller-frame-wrap{border:0;border-radius:0}
 #controllerFrame,#cameraToolsFrame{display:block;width:100%;height:max(420px,calc(100vh - var(--controller-offset,240px) - 24px));height:max(420px,calc(100dvh - var(--controller-offset,240px) - 24px));border:0;background:var(--body);color-scheme:normal}
 @media(max-width:760px){.controller-toolbar{align-items:flex-start;gap:12px;margin-bottom:13px}.controller-toolbar h2{font-size:14px;padding-top:7px}.controller-toolbar .button{min-height:33px;padding:7px 10px;font-size:11px}.controller-frame-wrap{border-radius:3px}#controllerFrame,#cameraToolsFrame{height:max(420px,calc(100dvh - var(--controller-offset,220px) - 18px))}}

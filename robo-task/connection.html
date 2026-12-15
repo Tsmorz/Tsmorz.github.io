@@ -1,0 +1,25 @@
+---
+layout: null
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ site.data.robo_connection.title }} · robo-task</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light;--page:#dde1e3;--panel:#f4f6f6;--ink:#1b1f22;--muted:#5f696f;--rule:#b4bcc1;--accent:#6459d3}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#1f2427;--panel:#2a3034;--ink:#e8eced;--muted:#b5bec3;--rule:#4b555b;--accent:#c8c0ff}}
+:root[data-theme=dark]{color-scheme:dark;--page:#1f2427;--panel:#2a3034;--ink:#e8eced;--muted:#b5bec3;--rule:#4b555b;--accent:#c8c0ff}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.6 Archivo,"Helvetica Neue",Arial,sans-serif}main{max-width:760px;margin:auto;padding:36px 20px 60px}a{color:inherit;text-decoration-color:var(--accent);text-underline-offset:4px}h1{font-size:32px;line-height:1.15;letter-spacing:-.03em}h2{font-size:21px;margin:0 0 12px}section{border:1px solid var(--rule);border-radius:4px;background:var(--panel);padding:22px;margin-top:22px}li+li{margin-top:8px}ol{padding-left:22px}p{margin:12px 0}.note{font-size:14px;color:var(--muted)}code{display:block;overflow:auto;white-space:nowrap;font:inherit;padding:12px;border:1px solid var(--rule)}:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+</style>
+</head>
+<body><main>
+<a href="./">{{ site.data.robo_connection.back }}</a>
+<h1>{{ site.data.robo_connection.title }}</h1><p>{{ site.data.robo_connection.intro }}</p>
+<section><h2>{{ site.data.robo_connection.controllers.title }}</h2><ol>{% for step in site.data.robo_connection.controllers.steps %}<li>{{ step }}</li>{% endfor %}</ol><p><a href="{{ site.data.robo_demo.controller_dashboard_url }}">{{ site.data.robo_connection.controllers.dashboard }}</a></p><p class="note">{{ site.data.robo_connection.controllers.note }}</p></section>
+<section><h2>{{ site.data.robo_connection.camera.title }}</h2><ol>{% for step in site.data.robo_connection.camera.steps %}<li>{{ step }}</li>{% endfor %}</ol><code>{{ site.data.robo_connection.camera.command | escape }}</code><p><a href="{{ site.data.robo_connection.camera.address }}">{{ site.data.robo_connection.camera.open }}</a></p><p class="note">{{ site.data.robo_connection.camera.note }}</p></section>
+<section><h2>{{ site.data.robo_connection.feedback.title }}</h2><ol>{% for step in site.data.robo_connection.feedback.steps %}<li>{{ step }}</li>{% endfor %}</ol><p class="note">{{ site.data.robo_connection.feedback.note }}</p></section>
+</main></body>
+</html>
