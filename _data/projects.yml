@@ -30,18 +30,18 @@
     - label: Open the tool
       url: /serial-plotter/
 
-- name: Tag Tracker
+- name: robo-task
   blurb: >-
-    Tracks AprilTags with any webcam, in the browser. Name each tag, calibrate the camera
-    with a printed board, and watch the last second of every tag's position and orientation
-    in 3D, relative to the camera or to another tag. Nothing leaves your computer.
+    A hands-on robotics prototype: drive two grippers with nRF controllers and an IR
+    camera, manipulate simulated objects, and feel contact through Dynamixel triggers
+    and Drake TacHammer feedback. Includes a two-handed knot-tying task.
   year: "2026"
-  tags: [JavaScript, Computer Vision, OpenCV]
+  tags: [Robotics, Haptics, JavaScript]
   featured: true
   on_cv: false
   links:
     - label: Open the tool
-      url: /tag-tracker/
+      url: /robo-task/
 
 - name: Double Pendulum
   blurb: >-

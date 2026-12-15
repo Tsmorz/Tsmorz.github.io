@@ -1,0 +1,132 @@
+{
+  "id": "laundry",
+  "revision": 5,
+  "name": "Fold a T-shirt",
+  "hands": 2,
+  "skill": "Fold thin cotton fabric",
+  "brief": "Fold each sleeve inward, then bring the two hem corners up to the shoulders. Release the shirt on the folding pad.",
+  "hint": "Open the jaws around a marked cuff, close and fold the sleeve onto the body. Release, then use both grippers to bring the hem up to the shoulders.",
+  "par": 240,
+  "objects": [],
+  "cloths": [
+    {
+      "key": "shirt",
+      "kind": "shirt",
+      "label": "Cotton T-shirt",
+      "at": [
+        -0.07,
+        0,
+        0
+      ],
+      "width": 0.28,
+      "height": 0.4,
+      "body_span": 0.22,
+      "neck_radius": 0.034,
+      "neck_back_depth": 0.008,
+      "resolution": 13,
+      "iterations": 4,
+      "panels": 2,
+      "areal_density": 0.18,
+      "thickness": 0.0006,
+      "pile": 0,
+      "warp_stiffness": 600,
+      "weft_stiffness": 250,
+      "shear_stiffness": 25,
+      "bend_warp": 1.2e-05,
+      "bend_weft": 8e-06,
+      "friction": 0.5,
+      "self_friction": 0.45,
+      "air_drag": 0.35,
+      "color": "#536f95"
+    }
+  ],
+  "goals": [
+    {
+      "type": "fold",
+      "object": "shirt",
+      "label": "Sleeves tucked, hem folded up, released and settled",
+      "at": [
+        -0.035,
+        0,
+        0.015
+      ],
+      "tolerance": [
+        0.1,
+        0.12,
+        0.04
+      ],
+      "destination": "the folding pad"
+    }
+  ],
+  "markers": [
+    {
+      "at": [
+        -0.035,
+        0,
+        0.001
+      ],
+      "size": [
+        0.19,
+        0.25
+      ],
+      "label": "Folded T-shirt"
+    }
+  ],
+  "camera": {
+    "at": [
+      -0.09,
+      0,
+      0.055
+    ],
+    "offset": [
+      0.8,
+      -0.8,
+      0.65
+    ]
+  },
+  "guide": {
+    "plan": [
+      "Open the jaws fully and centre them on the cuff marker. Point the fingers down, lower the tips around the cuff edges, then close. Lift just clear of the table and lay the sleeve inward over the shirt body. Open and lift clear.",
+      "Repeat with the other sleeve. Keep the thin cotton spread flat rather than pulling it into a bundle.",
+      "Use one open gripper at each marked hem corner. Close around the fabric, lift, and bring both corners up to the shoulders.",
+      "Lower gently, open both grippers and lift clear. Let the folded shirt settle on its pad."
+    ],
+    "tips": [
+      "Cuff markers follow the centres of the actual openings. Start with the jaws open so the fingers approach the fabric's outer edges.",
+      "Use a low movement sensitivity for small corrections. Keep the palm above the table and put only the gripper tips around the fabric.",
+      "Release each sleeve before taking the next fold. Open fully and reposition if a grip slips."
+    ],
+    "labels": {
+      "left_cuff": "Fold this sleeve",
+      "right_cuff": "Fold this sleeve",
+      "hem": "Grab this hem corner",
+      "target": "Bring it here"
+    },
+    "stages": {
+      "shirt_left": {
+        "title": "Fold the first sleeve inward",
+        "text": "Open around the marked cuff centre, close and lift it slightly. Lay the sleeve over the shirt body, then open and lift clear."
+      },
+      "shirt_right": {
+        "title": "Fold the other sleeve inward",
+        "text": "Open around the other cuff centre, close and lay its sleeve over the body. Release it before taking the hem."
+      },
+      "shirt_sleeve_release": {
+        "title": "Release the folded sleeve",
+        "text": "Open the gripper and lift clear so the sleeve rests flat on the shirt body."
+      },
+      "shirt_hem": {
+        "title": "Take both hem corners",
+        "text": "Put one gripper at each marked hem corner and close around the thin fabric."
+      },
+      "shirt_fold": {
+        "title": "Bring the hem up to the shoulders",
+        "text": "Lift the two hem corners together, carry them toward the shoulders and lower them onto the shirt."
+      },
+      "shirt_release": {
+        "title": "Release the folded T-shirt",
+        "text": "Open both grippers and lift clear. Leave the sleeves tucked and the hem aligned with the shoulders."
+      }
+    }
+  }
+}

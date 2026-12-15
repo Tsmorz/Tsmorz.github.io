@@ -110,10 +110,23 @@ tasks:
       - script/test-glide
       - script/test-glide-aircraft
 
-  check:tag-tracker:
-    desc: Check the pose, history and plot maths behind /tag-tracker/ (Node, no build; detection too if OpenCV.js is installed)
+  check:robo-task:
+    desc: Check robo-task device protocols and physical task mechanics without hardware
     cmds:
-      - script/test-tag-tracker {{.CLI_ARGS}}
+      - script/test-robo-task {{.CLI_ARGS}}
+      - node --test tests/robo-task/*.test.cjs
+      - python3 -B -m unittest discover -s tests/robo-task -p 'test_*.py'
+
+  robo-task:
+    desc: "Build and serve robo-task with one local IR camera (CAMERA=p4-ir-<id>.local)"
+    requires:
+      vars: [CAMERA]
+    env:
+      ROBO_CAMERA: '{{.CAMERA}}'
+      ROBO_PORT: '{{.PORT | default "8772"}}'
+    cmds:
+      - task: build
+      - python3 -B robo-task/camera-bridge.py --camera "$ROBO_CAMERA" --port "$ROBO_PORT"
 
   check:haptography:
     desc: Check haptic signal processing, actuator commands, measurement validation and session exports (Node, no hardware)
@@ -122,12 +135,12 @@ tasks:
       - node --test tests/haptography/*.test.mjs
 
   shot:
-    desc: "Screenshot a page in headless Chrome and report its errors (task shot -- /tag-tracker/ --click '#emptyDemo' --wait 8000; options in script/shot)"
+    desc: "Screenshot a page in headless Chrome and report its errors (task shot -- /robo-task/ --wait 8000; options in script/shot)"
     cmds:
       - script/shot {{.CLI_ARGS}}
 
   versions:
-    desc: Rewrite each self-contained page's script ?v= to its file's hash (run after changing a tag-tracker script)
+    desc: Rewrite each self-contained page's script ?v= to its file's hash (run after changing a robo-task script)
     cmds:
       - script/versions --write
 
@@ -140,10 +153,10 @@ tasks:
     desc: Check internal links with html-proofer
     cmds:
       # The board serves plain HTTP on the LAN, so the hardware page links to it over http://.
-      - bundle exec htmlproofer ./{{.SITE_DIR}} --disable-external --allow-hash-href --ignore-empty-alt --ignore-urls "http://192.168.4.1,http://cartpole.local,http://p4-camera.local"
+      - bundle exec htmlproofer ./{{.SITE_DIR}} --disable-external --allow-hash-href --ignore-empty-alt --ignore-urls "http://192.168.4.1,http://cartpole.local,http://p4-camera.local,http://127.0.0.1:8772/robo-task/"
 
   check:fast:
-    desc: "Quick checks, no build: _data content, firmware installer files, swing-up port, lab math, vision and embedded models, CSV fit, recipe units, glide path, tag tracker, haptography, script versions"
+    desc: "Quick checks, no build: _data content, firmware installer files, swing-up port, lab math, vision and embedded models, CSV fit, recipe units, glide path, robo-task, haptography, script versions"
     cmds:
       - task: check:metadata
       - task: check:simulations
@@ -165,7 +178,7 @@ tasks:
       - task: check:fit
       - task: check:recipes
       - task: check:glide
-      - task: check:tag-tracker
+      - task: check:robo-task
       - task: check:haptography
 
   check:

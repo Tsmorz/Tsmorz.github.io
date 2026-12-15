@@ -78,7 +78,7 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(self.push_scope(), expected)
 
     def test_shared_workflow_and_classifier_changes_force_full(self):
-        for name in ["_config.yml", "Taskfile.yml", ".github/workflows/pages.yml", "script/ci_scope.py", "script/test-tag-tracker", "README.md"]:
+        for name in ["_config.yml", "Taskfile.yml", ".github/workflows/pages.yml", "script/ci_scope.py", "script/test-robo-task", "README.md"]:
             with self.subTest(path=name):
                 self.git("reset", "--hard", self.base)
                 self.write(name, "changed")

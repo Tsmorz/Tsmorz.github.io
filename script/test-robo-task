@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Device-free regression suite for the robot, its contacts, tasks and rendering.
+// `task check:robo-task -- rigid-dynamics` selects a physical module while iterating.
+'use strict';
+const fs = require('node:fs'), path = require('node:path');
+const selected = process.argv.slice(2), failures = [];
+let checks = 0, pendingCount = 0, seed = 7;
+function check(ok, text) {
+  checks++;
+  if (ok) return;
+  failures.push(text); console.error('FAIL ' + text);
+  if (process.env.CI) console.error(`::error title=robo-task::${String(text).replace(/\r?\n/g, ' ')}`);
+}
+function pending(ok, text) { if (ok) check(ok, text); else { pendingCount++; console.log('PENDING ' + text); } }
+function budget(ms, limit, text) {
+  if (ms < limit) return;
+  if (process.env.CI) console.log(`::warning title=robo-task timing::${text} (over ${limit} ms)`);
+  else check(false, text + ` (over ${limit} ms)`);
+}
+const near = (a, b, tol) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol);
+const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const modules = [
+  'robot-kinematics', 'patch-contact', 'contact-newton', 'contact-vi', 'contact-warm',
+  'contact-projection', 'contact-ngs', 'contact-tangent', 'contact-refine', 'contact-prox',
+  'cloth-contact', 'cloth-candidates', 'cloth-body-coupling', 'cloth-support-friction',
+  'cloth-mechanics', 'cloth-pickup', 'gripper-stability', 'robot-visuals', 'cloth-render',
+  'robotiq-physics', 'fluid-physics', 'cloth-coupling', 'coupled-contact', 'jaw-actuator',
+  'pad-collision', 'restart', 'sound-reset', 'rigid-dynamics', 'teleop', 'guidance',
+  'advanced', 'balance', 'pour', 'pour-physics', 'pour-visuals', 'liquid-render',
+];
+(async () => {
+  for (const name of selected) if (!modules.includes(name)) throw new Error('Unknown physical test: ' + name);
+  for (const name of modules) {
+    if (selected.length && !selected.includes(name)) continue;
+    // Preserve the established robot Monte Carlo seed through the runner migration.
+    const section = name === 'robot-kinematics' ? '5h' : name;
+    seed = 7 + [...section].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 100000;
+    console.log('Testing ' + name);
+    try { await require('./robo-task/' + name + '.cjs')({check, near, pending, budget, rnd}); }
+    catch (error) { check(false, name + ': ' + (error.stack || error.message)); }
+  }
+  if (failures.length) {
+    console.error(`\n${failures.length} failure(s):\n` + failures.map(s => '  ' + s).join('\n'));
+    process.exitCode = 1;
+  } else console.log(`OK: ${checks} physical checks${pendingCount ? `, ${pendingCount} existing pending cloth checks` : ''}`);
+})();

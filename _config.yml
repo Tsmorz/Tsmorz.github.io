@@ -35,8 +35,9 @@ exclude:
   - .github
   - AGENTS.md                  # agent guides (AGENTS.md, with CLAUDE.md stubs that import them), not served
   - CLAUDE.md
-  - tag-tracker/AGENTS.md
-  - tag-tracker/CLAUDE.md
+  - robo-task/AGENTS.md
+  - robo-task/CLAUDE.md
+  - robo-task/camera-bridge.py
   - glide-path/ARTWORK.md
   - glide-path/AGENTS.md
   - glide-path/CLAUDE.md

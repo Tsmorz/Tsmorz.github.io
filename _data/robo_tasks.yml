@@ -1,0 +1,474 @@
+---
+title: Robot tasks
+subtitle: Five tasks, from a first grasp to a three-block tower and two-handed knot
+  tying, and two blocks to squeeze.
+ready:
+  joints:
+  - 0
+  - 0
+  - 0
+  - 90
+  - 0
+  - 0
+  - 0
+levels:
+- id: bowl
+  name: Ball in the bowl
+  hands: 1
+  skill: First grasp
+  brief: Pick up the ball, move it over the bowl, and open the gripper. Let the ball
+    settle inside.
+  hint: Close around the ball, lift, move over the opening, then release. A settled
+    ball counts.
+  par: 90
+  objects:
+  - key: ball
+    kind: ball
+    at:
+    - -0.09
+    - 0.18
+    - 0.02
+    label: Ball
+    color: "#2a78d6"
+  - key: bowl
+    kind: bowl
+    at:
+    - 0
+    - 0.03
+    - 0
+    label: Bowl
+    color: "#168a73"
+    mass: 0.22
+  goals:
+  - type: inside
+    object: ball
+    target: bowl
+    label: Release the ball in the bowl
+    destination: the bowl
+  guide:
+    plan:
+    - Open either gripper and centre the ball between its two pads.
+    - Close until the ball stays between the pads. Lift it clear of the table.
+    - Move over the bowl, lower just above the opening, then open the gripper.
+    tips:
+    - Close around the ball, lift, move over the opening, then release. A settled
+      ball counts.
+    - If the jaws close without gripping, open them and centre the prop between both
+      pads before trying again.
+  cloths: []
+  revision: 2
+- id: sort
+  name: Stack three blocks
+  hands: 1
+  skill: Stable stacking
+  brief: 'Build a tower on the marked base: A on the table, B on A, then C on B. Release
+    each block and leave the tower standing.'
+  hint: Move one block at a time. Centre each block on the one below it, lower until
+    they touch, and open the gripper.
+  par: 180
+  objects:
+  - key: a
+    kind: block
+    at:
+    - -0.06
+    - 0.2
+    - 0.025
+    label: A
+    color: "#2a78d6"
+    mass: 0.09
+  - key: b
+    kind: block
+    at:
+    - -0.06
+    - 0
+    - 0.025
+    label: B
+    color: "#168a73"
+    mass: 0.09
+  - key: c
+    kind: block
+    at:
+    - -0.06
+    - -0.2
+    - 0.025
+    label: C
+    color: "#6459d3"
+    mass: 0.09
+  goals:
+  - type: stack
+    object: a
+    label: A on the marked base
+    at:
+    - 0.015
+    - 0
+    - 0.025
+    tolerance:
+    - 0.012
+    - 0.012
+    - 0.005
+    upright: true
+    destination: Stack here
+  - type: stack
+    object: b
+    label: B resting on A
+    at:
+    - 0.015
+    - 0
+    - 0.075
+    tolerance:
+    - 0.012
+    - 0.012
+    - 0.005
+    upright: true
+    destination: top of A
+    target: a
+  - type: stack
+    object: c
+    label: C resting on B — tower released
+    at:
+    - 0.015
+    - 0
+    - 0.125
+    tolerance:
+    - 0.012
+    - 0.012
+    - 0.005
+    upright: true
+    destination: top of B
+    target: b
+  guide:
+    plan:
+    - Open a gripper, centre A between its pads, and close. Lift it clear of the table.
+    - Carry A to Stack here. Lower onto the table, open, and lift the empty gripper
+      clear.
+    - Pick up B. Centre it above A, lower until B rests on A, then open and retreat
+      upward.
+    - Place C on B in the same way. Release it and leave the complete tower still.
+    tips:
+    - Each block is 5 cm high. The tower is A, B, C from bottom to top.
+    - Keep the held block level and centre it on its support before lowering. Release
+      only after the faces touch.
+    - If a block tips or the tower falls, restart or rebuild it. A floating or held
+      block cannot complete a goal.
+    - Use small movements near the tower. Lift the open gripper straight up before
+      moving sideways.
+    stages:
+      approach:
+        title: Grip {object}
+        text: Open the gripper and centre {object} between both pads, keeping the
+          bulky body above the table.
+      lift:
+        title: Lift {object} clear
+        text: The gripper is holding {object}. Lift above the tower before moving
+          over its support.
+      move:
+        title: Move {object} above {target}
+        text: Keep the block level. Centre it above its support before lowering.
+      lower:
+        title: Lower {object} onto {target}
+        text: Lower slowly until the block rests on its support. Keep the faces level
+          and centred.
+      release:
+        title: Release {object}
+        text: Open the gripper, then lift the empty pads straight clear without knocking
+          the tower.
+      stack_support:
+        title: Finish {target} first
+        text: Set {object} down. Its support, {target}, must be released and stable
+          in the tower first.
+  revision: 4
+  cloths: []
+- id: tray
+  name: Balance a loaded tray
+  hands: 2
+  skill: Carry together
+  brief: Grip both side rims, lift the loaded tray and hold it level for one second.
+    Set it on its outline without the ball touching a rim.
+  hint: Move both grippers gently together. If the ball hits a side, restart and try
+    a slower, more level lift.
+  par: 168
+  objects:
+  - key: tray
+    kind: tray
+    at:
+    - -0.105
+    - 0
+    - 0.006
+    label: Tray
+    color: "#168a73"
+    mass: 0.35
+  - key: ball
+    kind: ball
+    at:
+    - -0.105
+    - 0
+    - 0.038
+    label: Ball
+    color: "#2a78d6"
+  goals:
+  - type: balance
+    object: tray
+    label: Lift with both hands and balance for one second
+  - label: Set the tray down and release both grippers
+    object: tray
+    type: place
+    at:
+    - 0.015
+    - 0
+    - 0.006
+    tolerance:
+    - 0.026
+    - 0.035
+    - 0.012
+    dual: true
+    upright: true
+    destination: the tray outline
+  - type: aboard
+    object: ball
+    target: tray
+    label: Keep the ball clear of every rim
+    destination: the centre of the tray
+  guide:
+    plan:
+    - Centre one open gripper on each side rim of the tray, away from the ball. Close
+      both around the rims.
+    - Raise both grippers gently together until the lift objective is checked; hold
+      the tray level for one second. With a mouse, alternate small lifts between the
+      two hands.
+    - Carry the tray to its outline slowly, lower evenly, then open both grippers.
+      The ball must never touch a side.
+    tips:
+    - Watch the ball, not just the tray. Small wrist tilts make the ball roll.
+    - If the ball hits a rim or falls off, choose Restart task. A new attempt starts
+      with the ball centred.
+    - With two tracked controllers, lift both hands together. With a mouse, alternate
+      small movements between Left and Right so the tray stays level.
+    stages:
+      tray_lift:
+        title: Lift both rims evenly
+        text: Both grippers are holding the tray. Raise them together gently; keep
+          the ball away from every rim.
+      tray_hold:
+        title: Hold the tray level
+        text: Keep both grippers still for one second. Watch the ball and make small
+          wrist corrections before it rolls toward a rim.
+      tray_move:
+        title: Lower onto the tray outline
+        text: The clean lift is complete. Move slowly over the outline, lower evenly
+          and release both grippers. Keep the ball clear of the sides.
+      tray_retry:
+        title: Ball touched a rim — restart
+        text: This attempt cannot finish. Set the tray down, then choose Restart task.
+          Lift more slowly and keep both wrists level next time.
+  revision: 3
+  balance:
+    tray: tray
+    ball: ball
+    min_height: 0.07
+    seconds: 1.0
+  cloths: []
+- id: knot
+  revision: 3
+  name: Tie an overhand knot
+  hands: 2
+  skill: Two-handed rope manipulation
+  brief: Make a loop, pass one end through it, and draw both ends apart to snug the
+    knot.
+  hint: Start with one end in each gripper. Cross the ends to form a loop, lift one
+    end through the opening, then pull gently and release on the table.
+  par: 240
+  objects: []
+  cloths: []
+  ropes:
+  - key: rope
+    label: Soft braided cord
+    at: [-0.04, 0, 0]
+    length: 0.9
+    radius: 0.005
+    mass: 0.06
+    resolution: 97
+    iterations: 8
+    axial_stiffness: 500 # EA, N; engineering default pending cord measurement
+    bending_stiffness: 0.00002 # EI, N m²
+    stretch_damping: 0.0001 # internal Kelvin–Voigt retardation, s
+    bend_damping: 0.002
+    table_friction: {static: 0.8, dynamic: 0.6}
+    self_friction: {static: 0.85, dynamic: 0.65}
+    grip: {muStatic: 1.1, muDynamic: 0.85, compliance: 0.0002}
+    color: "#6459d3"
+  goals:
+  - type: knot
+    object: rope
+    label: Form a loop, thread an end, snug and release
+    destination: the table
+  guide:
+    plan:
+    - Pinch a rope end in each gripper and lift them just above the table.
+    - Align the jaws across the strand before closing; Z / X turns and A / D pitches down.
+    - Cross the ends, then bring the two strands together to leave an open loop.
+    - Keep the loop open while passing one end through it.
+    - Draw the ends apart gently to shrink the loop. Open both grippers and let the
+      rope settle.
+    tips:
+    - Move slowly through the loop; a strand must go over or under another strand.
+    - This prototype checks the observed loop, threading and tightening sequence.
+      It does not classify arbitrary knots or tangled ropes.
+    stages:
+      knot_loop:
+        title: Make an open loop
+        text: Take an end in each gripper, cross the strands and leave a loop large
+          enough for an end to pass through.
+      knot_thread:
+        title: Pass an end through the loop
+        text: Hold the crossing in place and carry one rope end through the opening.
+      knot_cinch:
+        title: Draw both ends apart
+        text: Keep both ends held and pull gently until the loop becomes smaller and
+          takes load.
+      knot_release:
+        title: Release the rope
+        text: Open both grippers and leave the tightened rope still on the table.
+      knot_done:
+        title: Knot sequence complete
+        text: The rope was looped, threaded, snugged and released.
+- id: squeeze
+  name: Squeeze two blocks
+  hands: 1
+  skill: Trigger feel
+  brief: Each gripper starts around a soft purple foam block that sits on a large, hard
+    green one. Squeeze both and compare them in the trigger.
+  hint: Squeeze the purple foam slowly. Then open, lower the gripper and squeeze the green
+    block.
+  par: 60
+  objects:
+  # One pair in front of each gripper; keep the two alike. `half` is half the size (m): 68 mm across jaws that open
+  # 85 stops the trigger a fifth of the way in. `feel` is what the controller renders, per mille of its own limits:
+  # the dashboard's Wooden block and Foam (nrf-controller/tools/dashboard/haptic-contact.js). `soft` is how the
+  # scene shows it giving way: N/m, and the most of its width it gives up.
+  - key: large
+    kind: sample
+    at: [-0.105, 0.18, 0.04]
+    half: [0.03, 0.034, 0.04]
+    label: Large block
+    color: "#168a73"
+    mass: 0.25
+    feel: {stiffness: 850, damping: 250, force: 1000, tapHz: 140, tapDecayMs: 18, tapGain: 220}
+  - key: foam
+    kind: sample
+    at: [-0.105, 0.18, 0.11]
+    half: [0.03, 0.028, 0.03]
+    label: Foam
+    color: "#6459d3"
+    mass: 0.02
+    mat: rubber
+    soft: {stiffness: 350, limit: 0.7}
+    feel: {stiffness: 120, damping: 700, force: 350, tapHz: 60, tapDecayMs: 6, tapGain: 30}
+  - key: large_right
+    kind: sample
+    at: [-0.105, -0.18, 0.04]
+    half: [0.03, 0.034, 0.04]
+    label: Large block
+    color: "#168a73"
+    mass: 0.25
+    feel: {stiffness: 850, damping: 250, force: 1000, tapHz: 140, tapDecayMs: 18, tapGain: 220}
+  - key: foam_right
+    kind: sample
+    at: [-0.105, -0.18, 0.11]
+    half: [0.03, 0.028, 0.03]
+    label: Foam
+    color: "#6459d3"
+    mass: 0.02
+    mat: rubber
+    soft: {stiffness: 350, limit: 0.7}
+    feel: {stiffness: 120, damping: 700, force: 350, tapHz: 60, tapDecayMs: 6, tapGain: 30}
+  goals:
+  - type: squeeze
+    object: foam
+    or: foam_right
+    press: 0.4
+    label: Press the purple foam in by almost half
+  - type: squeeze
+    object: large
+    or: large_right
+    force: 10
+    label: Squeeze the green block until it stops you
+  guide:
+    plan:
+    - Both open grippers already have foam between their pads. Squeeze the trigger slowly.
+    - The trigger should push back gently and keep moving as the foam gives way. Let go and
+      it springs back.
+    - Lower the gripper with Lower or S until the green block is between the pads.
+    - Squeeze again. The trigger should stop early, about a fifth of the way in.
+    tips:
+    - Try it fast as well as slowly. The stop should be in the same place either way.
+    - The resistance limit follows Feedback strength in Devices. How hard the green block
+      can feel is set by Stiffness in the controller dashboard.
+    stages:
+      squeeze_soft:
+        title: Squeeze the foam
+        text: The purple foam is between the pads. Squeeze slowly; it should push back gently and
+          keep giving way.
+      squeeze_hard:
+        title: Squeeze the green block
+        text: Open the gripper, lower it until the green block is between the pads, then
+          squeeze. The trigger should stop early.
+  cloths: []
+  revision: 1
+guidance:
+  stages:
+    approach:
+      title: Line up the gripper
+      text: Open either gripper and move its pads to opposite sides of {object}. The
+        prop goes between the pads, not under the palm.
+    grip:
+      title: Close around {object}
+      text: The gripper is close enough. Close it around {object}, then lift a little
+        to check that the prop follows.
+    retry:
+      title: Open and try the grasp again
+      text: The jaws closed without holding {object}. Open them first, centre {object}
+        between both pads, and close again.
+    lift:
+      title: Lift {object} clear of the table
+      text: The gripper is holding {object}. Lift it a few centimetres before moving
+        toward {target}.
+    move:
+      title: Move {object} above {target}
+      text: Keep the jaws closed. Move the held prop over its highlighted destination
+        before lowering it.
+    orient:
+      title: Turn {object} to match its destination
+      text: Keep holding it and tilt the wrist. Plates go upright into the rack; blocks,
+        books, cups and the tray stay level.
+    lower:
+      title: Lower {object} gently
+      text: You are above {target}. Lower the prop toward its support while keeping
+        the jaws closed.
+    release:
+      title: Open the gripper
+      text: Release {object} at {target}. It only counts after the gripper lets go
+        and the prop stays still.
+    settle:
+      title: Let {object} settle
+      text: Leave the prop released. Its objective gets a check mark once it is in
+        the right position and still.
+    wrong:
+      title: Put down {held} first
+      text: The next prop to move is {object}. Set {held} down, open the gripper,
+        then reach for {object}.
+    dual:
+      title: Grip both side rims
+      text: The tray needs both grippers. Put one around each side rim, then lift
+        both together without tipping the load.
+    handoff:
+      title: Let the other gripper take the ball
+      text: Bring the other open gripper to the ball. Close it around the ball, then
+        open the first gripper.
+    done:
+      title: Task complete
+      text: All objectives are released and settled. You can retry, choose any task,
+        or move to the next one.
+    clear:
+      title: Lift the empty gripper clear of {object}
+      text: Keep it open and lift straight up before reaching for {next}. Moving sideways
+        too soon can knock the placed prop out of its outline.

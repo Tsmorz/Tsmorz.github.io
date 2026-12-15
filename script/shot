@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Screenshot a page in headless Chrome and report its errors: a check that a page loads and looks right, without a person.
-//   script/shot /tag-tracker/                       → .shots/tag-tracker.png, plus any exceptions and console errors
-//   task shot -- /tag-tracker/ --eval "document.querySelector('[data-a=demo]').click()" --wait 6000
+//   script/shot /robo-task/                       → .shots/robo-task.png, plus any exceptions and console errors
+//   task shot -- /robo-task/ --eval "document.getElementById('devicesBtn').click()" --wait 6000
 // Options:
 //   --out FILE        where to write the PNG (default .shots/<page>.png; .shots/ is git-ignored)
 //   --size WxH        viewport (default 1400x900); --phone is 390x844 at 3x, touch
@@ -13,7 +13,7 @@
 //   --eval-file FILE  run a JavaScript file in the page (same as --eval)
 //   --full            the whole page, not just the viewport
 //   --console         print every console message, not only warnings and errors
-// Self-contained pages (no front matter: tag-tracker, glide-path, serial-plotter, ...) are served from the repo as they
+// Self-contained pages (no front matter: robo-task, glide-path, serial-plotter, ...) are served from the repo as they
 // are; Jekyll pages from _site/, so run `task build` first. Exits 1 if the page threw.
 // Chrome: $CHROME, else the usual macOS install. WebGL runs on the GPU (--use-angle=metal), as the demo needs.
 const fs = require('fs'), path = require('path'), http = require('http'), os = require('os');

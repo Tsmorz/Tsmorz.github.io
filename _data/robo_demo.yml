@@ -1,0 +1,85 @@
+name: robo-task
+description: A physics workbench for nRF controllers, the IR camera and two-way haptic feedback.
+task: Task
+restart: Restart
+pause: Pause
+resume: Resume
+devices: Devices
+close: Close
+theme: Change theme
+sound: Sound
+sound_title: Toggle physical contact sound
+sound_unavailable: Sound is unavailable in this browser
+view: View
+outside: Outside
+eyes: Robot eyes
+reset_view: Reset view
+fullscreen: Full screen
+scene: Interactive robot physics workbench. Drag a gripper to move it; scroll to squeeze.
+loading: Starting the workbench…
+render_error: The 3D renderer is unavailable. Showing the interactive outline view.
+fatal: The workbench could not start. Reload the page to try again.
+prototype: Prototype demo
+objective: The task
+next: Next move
+complete: Task complete. Restart or choose another task.
+fallen: A prop left the table. Restart to try again.
+paused: Paused. Feedback released.
+ready: Ready when you are.
+plan: How to do it
+controls: Controls
+help_title: Task and controls
+mouse: Drag a gripper to move it in the plane facing you. Drag the background to orbit in Outside view or look around in Robot eyes. Scroll on a gripper to squeeze; scroll elsewhere to zoom.
+keyboard: Select Left or Right. Arrow keys move across the table; W / S lift and lower. Space opens or closes. Q / E roll, A / D pitch and Z / X turn the wrist. T restarts; M toggles sound.
+touch: On touch screens, drag a hand and use the opening slider. Switch the view to reach in a different plane.
+left: Left
+right: Right
+opening: Gripper opening
+lift: Lift
+lower: Lower
+force: Contact
+no_device: Mouse / keyboard
+live: Connected
+stale: Waiting for fresh data
+feedback: Dynamixel + Drake
+feedback_off: Feedback off
+feedback_servo: Dynamixel resistance
+feedback_drake: Drake only
+feedback_waiting: Waiting for actuators
+feedback_travel: Set trigger travel in controller setup
+feedback_busy: Controller actuator test active
+connecting: Connecting…
+haptics: Haptic feedback
+strength: Feedback strength
+motion: Motion sensitivity
+connect: Connect
+connect_usb: Use USB
+connect_usb_title: Choose a plugged-in controller. Connect then uses it by itself whenever it is plugged in.
+usb: USB
+disconnect: Disconnect
+controller_heading: nRF controllers
+controller_help: Connect each controller to its hand. The trigger controls gripper opening; simulated contact and rope tension return as Dynamixel resistance and Drake vibration.
+controller_setup: Set each controller's hand and trigger travel in the controller dashboard before the demo.
+controller_dashboard: Controller setup
+controller_dashboard_url: https://tsmorz.github.io/data-logger/
+camera_heading: IR camera
+camera_help: Use the camera's tracked objects to move the hands. Select the objects, hold your neutral pose, then recenter. Tracking pauses when a pose goes stale.
+camera_connect: Connect camera
+camera_disconnect: Disconnect camera
+camera_neutral: Recenter hands
+camera_none: Mouse / keyboard
+camera_off: Camera disconnected
+camera_live: IR poses live
+camera_center: Select objects and recenter to start
+camera_stale: Tracking lost — hand held
+camera_bridge: The camera connects through a local bridge. Run the bridge, then open its local robo-task address.
+camera_docs: Camera connection guide
+camera_docs_url: connection.html
+camera_local: Open the local demo
+camera_local_url: http://127.0.0.1:8772/robo-task/
+input_ir: IR camera
+input_mouse: Mouse / keyboard
+elapsed: Time
+footer: nRF control · IR tracking · contact feedback
+site_url: https://tsmorz.github.io/projects/
+site_label: tsmorz.github.io
